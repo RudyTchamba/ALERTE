@@ -84,8 +84,8 @@ def test_always_tool_model_is_cut_at_max_steps_with_fallback(make_runtime):  # n
     assert res.decision["author"] == "fallback" and res.decision["outcome"] == "refer"
     assert any(e.type == "ERROR" and e.payload["component"] == "agent_loop" for e in res.events)
     assert res.llm_calls <= 5
-    # la dernière demande n'offre que post|decide
-    assert prov.schemas[-1]["properties"]["action"]["enum"] == ["decide"]  # pas final : décider seulement (un post final = aucune décision)
+    # la dernière demande n'offre plus la recherche (déjà refaite en double) : le modèle qui s'obstine finit en repli
+    assert "search_kb" not in prov.schemas[-1]["properties"]["action"]["enum"]
 
 
 def test_provider_unavailable_gives_fallback(make_runtime):  # noqa: ANN001
@@ -166,8 +166,9 @@ def test_search_budget_and_duplicate_detection(make_runtime, services):  # noqa:
     assert len(services["search"].calls) == 1  # doublon non relancé
     dup = [e.payload for e in res.events if e.type == "TOOL_CALL"][1]
     assert dup["error"] == "duplicate_query"
-    # après un doublon, le pas suivant est forcé à post|decide
-    assert prov.schemas[2]["properties"]["action"]["enum"] == ["decide"]
+    # après un doublon, on ne peut plus chercher, mais on peut encore écrire (post) ou décider
+    nxt = prov.schemas[2]["properties"]["action"]["enum"]
+    assert "search_kb" not in nxt and "post" in nxt and "decide" in nxt
     prov2 = QueueProvider([SEARCH, other, decide(outcome="no_legal_basis_found", basis=[])])
     res2 = make_runtime(prov2).activate(ctx)
     assert [e.payload["error"] for e in res2.events if e.type == "TOOL_CALL"][1] == "search_budget_exhausted"

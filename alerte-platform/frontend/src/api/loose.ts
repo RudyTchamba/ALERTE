@@ -5,9 +5,7 @@
  * TODO(api): ask the backend to declare `response_model` for these so that `gen:api` produces them; then
  * replace each interface here with an alias in `types.ts`.
  */
-import type { Agent, Country as _C, Inject, KBKind } from './types'
-
-export type _Unused = _C | Agent | Inject
+import type { KBKind } from './types'
 
 export interface KbOverview {
   id: string
