@@ -132,3 +132,35 @@ def test_empty_legal_basis_error_tells_the_model_what_to_do():
     act, err = env.parse_envelope('{"action": "decide", "rationale": "x", "decision": {"action": "refer it", "outcome": "refer", '
                                   '"legal_basis": [], "confidence": "low", "evidence_tag": "assumed"}}')
     assert act is None and "no_legal_basis_found" in err and "unrelated" in err
+
+
+# ---------------------------------------------------------------- recherche en double : on peut encore écrire
+def test_after_a_duplicate_search_the_seat_can_still_post_a_request_then_decide(make_runtime):  # noqa: ANN001
+    req = {"action": "post", "rationale": "ask", "to": "MET", "msg_type": "REQUEST", "message": "Please confirm the forecast."}
+    prov = QueueProvider([SEARCH, SEARCH, req, decide(outcome="no_legal_basis_found", basis=[])])
+    res = make_runtime(prov).activate(make_ctx())
+    assert [(m.to, m.msg_type) for m in res.messages] == [("MET", "REQUEST")]
+    assert res.decision is not None and res.status == "ok" and res.llm_calls == 4
+    assert prov.schemas[3]["properties"]["action"]["enum"] == ["decide"]  # le dernier pas reste réservé à la décision
+
+
+# ---------------------------------------------------------------- B8 : messages en double, limite de messages
+def test_the_same_reply_cannot_be_sent_three_times(make_runtime):  # noqa: ANN001
+    reply = {"action": "post", "rationale": "answering", "to": "MET", "msg_type": "INFO", "message": "No flood alert was issued.",
+             "in_reply_to": "MSG1", "reply_status": "accepted"}
+    req = {**REQ, "from": "MET", "to": "DPC"}
+    prov = QueueProvider([reply, reply, reply, decide(outcome="no_legal_basis_found", basis=[])])
+    res = make_runtime(prov).activate(make_ctx(seat_code="DPC", round=2, inbox=[req], seat_codes=["MET", "OPS"]))
+    assert [(m.to, m.msg_type, m.in_reply_to) for m in res.messages] == [("MET", "INFO", "MSG1")]
+    errs = [e.payload["error"] for e in res.events if e.type == "TOOL_CALL" and e.payload["tool"] == "post" and not e.payload["ok"]]
+    assert errs and set(errs) <= {"duplicate_message", "post_limit"}
+
+
+def test_at_most_two_messages_per_activation(make_runtime):  # noqa: ANN001
+    p1 = {"action": "post", "rationale": "ask", "to": "MET", "msg_type": "REQUEST", "message": "Please confirm the forecast."}
+    p2 = {"action": "post", "rationale": "tell", "to": "OPS", "msg_type": "INFO", "message": "Heavy rain expected."}
+    p3 = {"action": "post", "rationale": "tell", "to": "MET", "msg_type": "INFO", "message": "Also: sensors are down."}
+    res = make_runtime(QueueProvider([p1, p2, p3, decide(outcome="no_legal_basis_found", basis=[])])).activate(make_ctx())
+    assert [m.to for m in res.messages] == ["MET", "OPS"]
+    tc = [e.payload for e in res.events if e.type == "TOOL_CALL" and e.payload["tool"] == "post"]
+    assert [t["ok"] for t in tc] == [True, True, False] and tc[2]["error"] == "post_limit"

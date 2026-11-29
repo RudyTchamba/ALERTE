@@ -9,6 +9,7 @@
   "published": "Published version",
   "unpublished": "unpublished",
   "documents": "Documents",
+  "docs": "Documents",
   "indexed": "Indexed (vectors)",
   "coverage": "Coverage",
   "noExpected": "no expected list",

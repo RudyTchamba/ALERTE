@@ -35,6 +35,7 @@ CLOSING = "For exercise purposes only; confirm with a qualified lawyer."
 FINAL_TOOLS = ("decide",)  # au pas final : décider (un `post` final terminerait l'activation SANS décision)
 SEARCH_K = 8  # résultats par recherche : assez pour atteindre la loi derrière les documents généraux
 DEFAULT_LIMITS = {"max_steps": 4, "max_search_calls": 3, "max_legal_calls": 2}
+MAX_POSTS_PER_ACTIVATION = 2  # annonce au modele (at most 2 posts per activation) mais jamais appliquee jusqu ici
 
 
 
@@ -87,7 +88,7 @@ class _Run:
         self.searches = 0
         self.legals = 0
         self.calls = 0
-        self.force_final = False
+        self.search_closed = False  # après une recherche en double : plus de recherche, mais on peut encore écrire (post) puis décider
         self.cite_retry_used = False
         self.provider: Any = None
         self.legal_provider: Any = None
@@ -335,7 +336,7 @@ class AgentRuntime:
         args = {"query": q}
         nq = _norm_query(q)
         if nq in run.search_cache:
-            run.force_final = True
+            run.search_closed = True
             run.notes.append(f"search_kb({q!r}): duplicate query, results unchanged (ids: {', '.join(run.search_cache[nq])}). "
                              "Do not repeat searches; decide or post now.")
             run.tool_call("search_kb", args, act.rationale, True, "duplicate_query")
@@ -445,8 +446,11 @@ class AgentRuntime:
             err = "request_too_late"  # sa réponse tomberait au dernier tour, où l'on ne peut plus poster : demande orpheline assurée
         elif act.to not in ctx.seat_codes:
             err = "unknown_recipient"
-        elif act.msg_type == "REQUEST" and any(m.to == act.to and m.msg_type == "REQUEST" for m in run.messages):
-            err = "duplicate_request"  # observé : deux demandes quasi identiques à la même cible dans une activation ("never ask twice")
+        elif len(run.messages) >= MAX_POSTS_PER_ACTIVATION:
+            err = "post_limit"  # observe (B8) : jusqu a 4 messages dans une activation, malgre la consigne « au plus 2 »
+        elif any(m.to == act.to and m.msg_type == act.msg_type for m in run.messages):
+            # observe : deux demandes quasi identiques a la meme cible ; en B8, la MEME reponse envoyee 3 fois a la meme demande
+            err = "duplicate_request" if act.msg_type == "REQUEST" else "duplicate_message"
         elif act.to == ctx.seat_code:
             err = "self_recipient"
         elif act.reply_status is not None:
@@ -523,8 +527,12 @@ class AgentRuntime:
         to_answer = (self.pending_requests(ctx)[:max(0, min(2, max_steps - 2))]
                      if "post" in tools and ctx.round < MAX_ROUNDS else [])
         for step in range(1, max_steps + 1):
-            final = step == max_steps or run.force_final
+            final = step == max_steps
             allowed = [t for t in tools if not final or t in FINAL_TOOLS]
+            if run.search_closed:
+                # Observé avec un modèle réel : il refait la même recherche au pas 2 ; forcer alors « decide » seul lui interdisait d'écrire
+                # à un autre siège (aucune coordination sur 2 essais). Le message dit « decide or post now » : on fait ce qu'il dit.
+                allowed = [t for t in allowed if t != "search_kb"]
             if ctx.round >= MAX_ROUNDS:  # dernier tour : un message ne serait livré à personne -> on ne peut que décider
                 allowed = [t for t in allowed if t != "post"]
             answering = bool(to_answer) and not final and "post" in allowed

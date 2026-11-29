@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { apiError, mockFetch, renderPage } from '@/test/utils'
 import { ModelProfiles } from './agents/AgentsPage'
 import { SourcePicker } from './geo/MandatesTab'
-import type { SourceIn } from '@/api/loose'
+import type { SourceIn } from '@/api/types'
 
 const ID = (n: string) => n.padEnd(26, '0').toUpperCase()
 const profile = { id: ID('P1'), name: 'test-faux', provider: 'openai_compat', endpoint_ref: null, model: 'modele-inexistant', temperature: 0, max_tokens: 1024, timeout_s: 120, extra: null }
