@@ -53,7 +53,7 @@ def test_verify_detects_payload_modification_and_reports_first_bad_seq(db):
                   .values(payload={"n": 999}))
     with session_scope(factory) as s:
         v = ledger.verify(s, ex)
-        assert not v["ok"] and v["first_bad_seq"] == 3 and "colonnes" in v["reason"]
+        assert not v["ok"] and v["first_bad_seq"] == 3 and "columns" in v["reason"]
 
 
 def test_verify_detects_canonical_bytes_tampering_and_rehash_attempt(db):

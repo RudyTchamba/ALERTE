@@ -59,7 +59,7 @@ def shingles(text: str, n: int = 5) -> set[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source", type=Path, required=True, help="dossier racine contenant les PDF (ex. ../../alerte)")
+    ap.add_argument("--source", type=Path, required=True, help="root folder containing the PDFs (e.g. ../../alerte)")
     ap.add_argument("--curation", type=Path, default=Path(__file__).resolve().parents[2] / "knowledge_bases" / "curation" / "documents.curation.json")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()

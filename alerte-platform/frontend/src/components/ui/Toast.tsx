@@ -19,7 +19,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="fixed right-3 bottom-3 z-[60] flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2" role="region" aria-label={t('common.notifications')}>
+      <div className="fixed top-3 right-3 z-[60] flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2" role="region" aria-label={t('common.notifications')}>
         {items.map((i) => (
           <div key={i.id} role={i.tone === 'danger' ? 'alert' : 'status'} className="flex items-start gap-2 rounded-md border border-line bg-surface p-3 text-sm shadow-lg">
             <Badge tone={i.tone}>{t(`common.tone.${i.tone}`)}</Badge>

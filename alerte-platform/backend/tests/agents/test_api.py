@@ -80,7 +80,7 @@ def test_model_profile_test_endpoint(client, env, monkeypatch):  # noqa: ANN001
     h = env["h"]
     s = client.post(f"{API}/model-profiles", json={"name": "s", "provider": "scripted"}, headers=h).json()
     t = client.post(f"{API}/model-profiles/{s['id']}/test", headers=h).json()
-    assert t["ok"] is True and t["ai_involved"] is False and "SANS IA" in t["label"]
+    assert t["ok"] is True and t["ai_involved"] is False and "NO AI" in t["label"]
     monkeypatch.delenv("NOT_SET_VAR", raising=False)
     o = client.post(f"{API}/model-profiles", json={"name": "o", "provider": "openai_compat", "endpoint_ref": "NOT_SET_VAR",
                                                   "model": "m"}, headers=h).json()

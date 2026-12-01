@@ -174,12 +174,12 @@ class ParsedArchive:
 def _check_name(name: str) -> None:
     if not name or "\x00" in name or "\\" in name or name.startswith("/") or re.match(r"^[A-Za-z]:", name) \
             or name.startswith(("//", "~")):
-        raise ArchiveError("kb.import.integrity_failed", f"chemin invalide dans l'archive : {name!r}", {"path": name})
+        raise ArchiveError("kb.import.integrity_failed", f"invalid path in the archive: {name!r}", {"path": name})
     if any(part in ("..", ".") for part in name.split("/")):
-        raise ArchiveError("kb.import.integrity_failed", f"traversée de chemin refusée : {name!r}", {"path": name})
+        raise ArchiveError("kb.import.integrity_failed", f"path traversal refused: {name!r}", {"path": name})
     if name in _DIRS or name in _EXACT or any(r.match(name) for r in _RX):
         return
-    raise ArchiveError("kb.import.integrity_failed", f"chemin hors liste blanche : {name!r}", {"path": name})
+    raise ArchiveError("kb.import.integrity_failed", f"path outside the allow-list: {name!r}", {"path": name})
 
 
 def _read_member(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
@@ -189,7 +189,7 @@ def _read_member(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
         for buf in iter(lambda: fh.read(1 << 20), b""):
             out.write(buf)
             if out.tell() > info.file_size or out.tell() > MAX_UNCOMPRESSED:
-                raise ArchiveError("kb.import.integrity_failed", f"taille décompressée incohérente : {info.filename}")
+                raise ArchiveError("kb.import.integrity_failed", f"inconsistent uncompressed size: {info.filename}")
     return out.getvalue()
 
 
@@ -199,7 +199,7 @@ def hash_member(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> tuple[str, int]:
         for buf in iter(lambda: fh.read(1 << 20), b""):
             n += len(buf)
             if n > info.file_size:
-                raise ArchiveError("kb.import.integrity_failed", f"taille décompressée incohérente : {info.filename}")
+                raise ArchiveError("kb.import.integrity_failed", f"inconsistent uncompressed size: {info.filename}")
             h.update(buf)
     return h.hexdigest(), n
 
@@ -214,7 +214,7 @@ def _validate(schema: dict, obj: Any, what: str) -> None:
         v = _VALIDATORS[id(schema)] = jsonschema.Draft202012Validator(schema)
     err = next(iter(v.iter_errors(obj)), None)
     if err is not None:
-        raise ArchiveError("kb.import.integrity_failed", f"{what} invalide : {err.message[:200]}")
+        raise ArchiveError("kb.import.integrity_failed", f"invalid {what}: {err.message[:200]}")
 
 
 def _jsonl(data: bytes, what: str) -> list[dict]:
@@ -224,9 +224,9 @@ def _jsonl(data: bytes, what: str) -> list[dict]:
             try:
                 rec = json.loads(line)
             except ValueError as exc:
-                raise ArchiveError("kb.import.integrity_failed", f"{what} ligne {i + 1} : JSON invalide") from exc
+                raise ArchiveError("kb.import.integrity_failed", f"{what} line {i + 1}: invalid JSON") from exc
             if not isinstance(rec, dict):
-                raise ArchiveError("kb.import.integrity_failed", f"{what} ligne {i + 1} : objet attendu")
+                raise ArchiveError("kb.import.integrity_failed", f"{what} line {i + 1}: object expected")
             out.append(rec)
     return out
 
@@ -234,65 +234,65 @@ def _jsonl(data: bytes, what: str) -> list[dict]:
 def open_and_validate(path: Path) -> ParsedArchive:
     """Valide TOUT avant le moindre effet de bord. Lève ArchiveError (code `kb.import.integrity_failed`)."""
     if not zipfile.is_zipfile(path):
-        raise ArchiveError("kb.import.integrity_failed", "le fichier n'est pas une archive ZIP")
+        raise ArchiveError("kb.import.integrity_failed", "the file is not a ZIP archive")
     with zipfile.ZipFile(path) as z:
         infos = z.infolist()
         if len(infos) > MAX_ENTRIES:
-            raise ArchiveError("kb.import.too_large", f"trop d'entrées ({len(infos)} > {MAX_ENTRIES})")
+            raise ArchiveError("kb.import.too_large", f"too many entries ({len(infos)} > {MAX_ENTRIES})")
         total = sum(i.file_size for i in infos)
         if total > MAX_UNCOMPRESSED:
-            raise ArchiveError("kb.import.too_large", f"taille décompressée excessive ({total} octets)")
+            raise ArchiveError("kb.import.too_large", f"excessive uncompressed size ({total} bytes)")
         if total > MAX_RATIO * max(1, path.stat().st_size) and total > 1 << 20:
-            raise ArchiveError("kb.import.too_large", "ratio de compression suspect (bombe de décompression)")
+            raise ArchiveError("kb.import.too_large", "suspicious compression ratio (decompression bomb)")
         seen: set[str] = set()
         for i in infos:
             _check_name(i.filename)
             if i.filename in seen:
-                raise ArchiveError("kb.import.integrity_failed", f"entrée dupliquée : {i.filename}")
+                raise ArchiveError("kb.import.integrity_failed", f"duplicate entry: {i.filename}")
             seen.add(i.filename)
             mode = (i.external_attr >> 16) & 0o170000
             if mode and mode not in (stat.S_IFREG, stat.S_IFDIR):
-                raise ArchiveError("kb.import.integrity_failed", f"lien symbolique ou fichier spécial refusé : {i.filename}")
+                raise ArchiveError("kb.import.integrity_failed", f"symbolic link or special file refused: {i.filename}")
             if i.flag_bits & 0x1:
-                raise ArchiveError("kb.import.integrity_failed", f"entrée chiffrée refusée : {i.filename}")
+                raise ArchiveError("kb.import.integrity_failed", f"encrypted entry refused: {i.filename}")
             if i.file_size > (1 << 20) and i.file_size > MAX_RATIO * max(1, i.compress_size):
-                raise ArchiveError("kb.import.too_large", f"ratio de compression suspect : {i.filename}")
+                raise ArchiveError("kb.import.too_large", f"suspicious compression ratio: {i.filename}")
         by_name = {i.filename: i for i in infos}
         for need in ("manifest.json", "manifest.sha256"):
             if need not in by_name:
-                raise ArchiveError("kb.import.integrity_failed", f"{need} absent")
+                raise ArchiveError("kb.import.integrity_failed", f"{need} missing")
         mbytes = _read_member(z, by_name["manifest.json"])
         msha = hashlib.sha256(mbytes).hexdigest()
         declared = _read_member(z, by_name["manifest.sha256"]).decode("utf-8", "replace").split()
         if not declared or declared[0] != msha:
-            raise ArchiveError("kb.import.integrity_failed", "manifest.sha256 ne correspond pas au manifest")
+            raise ArchiveError("kb.import.integrity_failed", "manifest.sha256 does not match the manifest")
         try:
             manifest = json.loads(mbytes)
         except ValueError as exc:
-            raise ArchiveError("kb.import.integrity_failed", "manifest.json illisible") from exc
+            raise ArchiveError("kb.import.integrity_failed", "manifest.json unreadable") from exc
         _validate(MANIFEST_SCHEMA, manifest, "manifest")
         if canonical_bytes(manifest) != mbytes:
-            raise ArchiveError("kb.import.integrity_failed", "manifest.json n'est pas en JSON canonique")
+            raise ArchiveError("kb.import.integrity_failed", "manifest.json is not canonical JSON")
         if manifest["format_version"].split(".")[0] != FORMAT_VERSION.split(".")[0]:
-            raise ArchiveError("kb.import.unsupported_version", f"version de format non supportée : {manifest['format_version']}")
+            raise ArchiveError("kb.import.unsupported_version", f"unsupported format version: {manifest['format_version']}")
         listed = {f["path"]: f for f in manifest["files"]}
         if len(listed) != len(manifest["files"]):
-            raise ArchiveError("kb.import.integrity_failed", "fichier listé deux fois dans le manifest")
+            raise ArchiveError("kb.import.integrity_failed", "file listed twice in the manifest")
         signature = None
         if "signature.json" in by_name:
             from ..audit.signing import verify_with_public_pem
             try:
                 sj = json.loads(_read_member(z, by_name["signature.json"]))
             except ValueError as exc:
-                raise ArchiveError("kb.import.integrity_failed", "signature.json illisible") from exc
+                raise ArchiveError("kb.import.integrity_failed", "signature.json unreadable") from exc
             ok, kid = (verify_with_public_pem(str(sj.get("public_key_pem", "")), archive_message(msha), str(sj.get("signature", "")))
                        if sj.get("manifest_sha256") == msha else (False, None))
             if not ok:
-                raise ArchiveError("kb.import.integrity_failed", "signature Ed25519 de l'archive invalide")
+                raise ArchiveError("kb.import.integrity_failed", "invalid Ed25519 signature of the archive")
             signature = {"valid": True, "key_id": kid, "algorithm": "Ed25519"}
         content = {n for n in by_name if not n.endswith("/") and n not in ("manifest.json", "manifest.sha256", "signature.json")}
         if content != set(listed):
-            raise ArchiveError("kb.import.integrity_failed", "fichiers de l'archive ≠ fichiers du manifest",
+            raise ArchiveError("kb.import.integrity_failed", "archive files ≠ manifest files",
                                {"unlisted": sorted(content - set(listed)), "missing": sorted(set(listed) - content)})
         blobs: dict[str, bytes] = {}
         for name, f in listed.items():
@@ -303,14 +303,14 @@ def open_and_validate(path: Path) -> ParsedArchive:
                 blobs[name] = _read_member(z, info)
                 sha, n = hashlib.sha256(blobs[name]).hexdigest(), len(blobs[name])
             if sha != f["sha256"] or n != f["bytes"]:
-                raise ArchiveError("kb.import.integrity_failed", f"empreinte ou taille incorrecte : {name}", {"path": name})
+                raise ArchiveError("kb.import.integrity_failed", f"incorrect fingerprint or size: {name}", {"path": name})
         for need in ("data/kb.json", "data/documents.jsonl", "data/chunks.jsonl"):
             if need not in blobs:
-                raise ArchiveError("kb.import.integrity_failed", f"{need} absent")
+                raise ArchiveError("kb.import.integrity_failed", f"{need} missing")
         try:
             kb = json.loads(blobs["data/kb.json"])
         except ValueError as exc:
-            raise ArchiveError("kb.import.integrity_failed", "kb.json illisible") from exc
+            raise ArchiveError("kb.import.integrity_failed", "kb.json unreadable") from exc
         _validate(KB_SCHEMA, kb, "kb.json")
         docs, chunks = _jsonl(blobs["data/documents.jsonl"], "documents.jsonl"), _jsonl(blobs["data/chunks.jsonl"], "chunks.jsonl")
         for d in docs:
@@ -319,44 +319,44 @@ def open_and_validate(path: Path) -> ParsedArchive:
             _validate(CHUNK_SCHEMA, c, "chunk")
         for name, f in listed.items():
             if f["records"] is not None and name == "data/documents.jsonl" and f["records"] != len(docs):
-                raise ArchiveError("kb.import.integrity_failed", "nombre de documents ≠ manifest")
+                raise ArchiveError("kb.import.integrity_failed", "document count ≠ manifest")
             if f["records"] is not None and name == "data/chunks.jsonl" and f["records"] != len(chunks):
-                raise ArchiveError("kb.import.integrity_failed", "nombre de chunks ≠ manifest")
+                raise ArchiveError("kb.import.integrity_failed", "chunk count ≠ manifest")
         vids, dids, cids = set(), set(), set()
         for d in docs:
             v = d["version"]
             dids.add(d["document_id"])
             if v["id"] in vids:
-                raise ArchiveError("kb.import.integrity_failed", f"version dupliquée : {v['id']}")
+                raise ArchiveError("kb.import.integrity_failed", f"duplicate version: {v['id']}")
             vids.add(v["id"])
             src = v.get("source_file")
             if src and (src not in listed or not src.startswith("data/sources/")):
-                raise ArchiveError("kb.import.integrity_failed", f"original manquant : {src}")
+                raise ArchiveError("kb.import.integrity_failed", f"original missing: {src}")
         for c in chunks:
             if c["document_version_id"] not in vids:
-                raise ArchiveError("kb.import.integrity_failed", f"chunk {c['id']} sans version de document")
+                raise ArchiveError("kb.import.integrity_failed", f"chunk {c['id']} without a document version")
             if c["id"] in cids:
-                raise ArchiveError("kb.import.integrity_failed", f"chunk dupliqué : {c['id']}")
+                raise ArchiveError("kb.import.integrity_failed", f"duplicate chunk: {c['id']}")
             cids.add(c["id"])
             if hashlib.sha256(c["text"].encode("utf-8")).hexdigest() != c["text_sha256"]:
-                raise ArchiveError("kb.import.integrity_failed", f"text_sha256 incorrect pour le chunk {c['id']}")
+                raise ArchiveError("kb.import.integrity_failed", f"incorrect text_sha256 for chunk {c['id']}")
         emb = None
         e = manifest["embedding"]
         if e.get("included"):
             key = e.get("key", "")
             npy, idx = f"data/embeddings/{key}.f32.npy", "data/embeddings/embeddings.index.jsonl"
             if npy not in blobs or idx not in blobs:
-                raise ArchiveError("kb.import.integrity_failed", "embeddings annoncés mais absents")
+                raise ArchiveError("kb.import.integrity_failed", "embeddings announced but missing")
             try:
                 mat = np.load(io.BytesIO(blobs[npy]), allow_pickle=False)
             except Exception as exc:  # noqa: BLE001
-                raise ArchiveError("kb.import.integrity_failed", "matrice d'embeddings illisible") from exc
+                raise ArchiveError("kb.import.integrity_failed", "embeddings matrix unreadable") from exc
             index = _jsonl(blobs[idx], "embeddings.index.jsonl")
             if mat.dtype != np.dtype("<f4") or mat.ndim != 2 or mat.shape[0] != len(index) or mat.shape[1] != e.get("dimension"):
-                raise ArchiveError("kb.import.integrity_failed", "matrice d'embeddings incohérente (forme/type)")
+                raise ArchiveError("kb.import.integrity_failed", "inconsistent embeddings matrix (shape/type)")
             ids = [r.get("chunk_id") for r in index]
             if [r.get("row") for r in index] != list(range(len(index))) or len(set(ids)) != len(ids) or not set(ids) <= cids:
-                raise ArchiveError("kb.import.integrity_failed", "index d'embeddings incohérent avec les chunks")
+                raise ArchiveError("kb.import.integrity_failed", "embeddings index inconsistent with the chunks")
             emb = (ids, mat)
         sources = {n: by_name[n].file_size for n in listed if n.startswith("data/sources/")}
     return ParsedArchive(manifest, msha, kb, docs, chunks, sources, emb, list(manifest["warnings"]), signature)

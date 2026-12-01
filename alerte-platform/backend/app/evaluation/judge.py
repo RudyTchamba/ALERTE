@@ -179,7 +179,7 @@ def validate(reply: _Reply, criteria: dict[str, RubricCriterion], valid_refs: se
         good = [r.strip() for r in a.refs if r.strip() in valid_refs][:3]
         note = a.justification.strip()[:300]
         if ans != "not_assessed" and not good:
-            ans, note = "not_assessed", f"[rejeté : aucune preuve valide citée] {note}".strip()
+            ans, note = "not_assessed", f"[rejected: no valid evidence cited] {note}".strip()
         evidence = []
         for r in good:
             if r.startswith("E") and r[1:].isdigit():
@@ -238,7 +238,7 @@ def run(ctx: Any, session: Session, workspace_id: str, exercise_id: str, events:
             msgs = msgs + [LLMMessage("assistant", raw.text[:2000]),
                            LLMMessage("user", f"Your reply was rejected: {err}. Reply again with one valid JSON object.")]
         got = {a["criterion_id"] for a in answers}
-        answers += [{"criterion_id": cid, "answer": "not_assessed", "evidence": [], "note": "[aucune réponse du juge]"}
+        answers += [{"criterion_id": cid, "answer": "not_assessed", "evidence": [], "note": "[no answer from the judge]"}
                     for cid in todo if cid not in got]
         for a in answers:
             row = existing.get(a["criterion_id"])

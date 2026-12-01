@@ -54,12 +54,12 @@ def plan_export(session: Session, ws: str, kb_id: str, req: dict) -> dict:
     mode = req.get("mode", "full_reimportable")
     explicit = req.get("document_ids")
     if mode == "selection" and not explicit:
-        raise Unprocessable("le mode « sélection » exige document_ids", code="kb.export.selection_required")
+        raise Unprocessable("the 'selection' mode requires document_ids", code="kb.export.selection_required")
     if req.get("kb_version_id"):
         kv = session.scalar(select(KBVersion).where(KBVersion.id == req["kb_version_id"], KBVersion.kb_id == kb.id,
                                                     KBVersion.workspace_id == ws))
         if kv is None:
-            raise NotFound("version de base introuvable", code="kb.version.not_found")
+            raise NotFound("knowledge base version not found", code="kb.version.not_found")
         q = select(Document, DocumentVersion).join(DocumentVersion, DocumentVersion.document_id == Document.id) \
             .join(KBVersionItem, KBVersionItem.document_version_id == DocumentVersion.id) \
             .where(KBVersionItem.kb_version_id == kv.id)
@@ -72,7 +72,7 @@ def plan_export(session: Session, ws: str, kb_id: str, req: dict) -> dict:
         known = {d.id for d, _ in rows}
         unknown = [i for i in explicit if i not in known]
         if unknown:
-            raise Unprocessable("documents inconnus ou non exportables dans cette base", code="kb.export.unknown_documents",
+            raise Unprocessable("unknown or non-exportable documents in this knowledge base", code="kb.export.unknown_documents",
                                 details={"document_ids": unknown})
         rows = [(d, v) for d, v in rows if d.id in set(explicit)]
     warnings: list[str] = []
@@ -81,21 +81,21 @@ def plan_export(session: Session, ws: str, kb_id: str, req: dict) -> dict:
         bad = [d for d, _ in rows if d.redistribution != "allowed"]
         listing = [{"document_id": d.id, "code": d.code, "redistribution": d.redistribution} for d in bad]
         if bad and explicit:
-            raise Unprocessable("publication ouverte refusée : documents restreints ou de droits inconnus",
+            raise Unprocessable("open publication refused: restricted documents or documents with unknown rights",
                                 code="kb.export.restricted_documents", details={"documents": listing})
         if bad:
-            warnings.append("documents exclus (redistribution ≠ allowed) : " + ", ".join(d.code for d in bad))
+            warnings.append("documents excluded (redistribution ≠ allowed): " + ", ".join(d.code for d in bad))
             rows = [(d, v) for d, v in rows if d.redistribution == "allowed"]
         if not rows:
-            raise Unprocessable("publication ouverte impossible : aucun document redistribuable",
+            raise Unprocessable("cannot publish openly: no redistributable document",
                                 code="kb.export.restricted_documents", details={"documents": listing})
     if not rows:
-        raise Unprocessable("aucun document à exporter", code="kb.export.empty")
+        raise Unprocessable("no document to export", code="kb.export.empty")
     inc = req.get("include") or {}
     originals = (mode != "processed_only") if inc.get("originals") is None else (bool(inc["originals"]) and mode != "processed_only")
     for key in ("mandates", "references"):
         if inc.get(key):
-            warnings.append(f"{key} : non inclus (registre géré par un autre module)")
+            warnings.append(f"{key}: not included (register managed by another module)")
     return {"kb": kb, "rows": rows, "mode": mode, "originals": originals, "chunks": mode != "documents_only",
             "embeddings": bool(inc.get("embeddings")) and mode != "documents_only",
             "warnings": warnings}
@@ -154,7 +154,7 @@ def _build_export(rt: KnowledgeRuntime, s: Session, ex: KBExport, plan: dict, pr
                     src = "data/sources/" + af.safe_source_name(d.code, v.version_no, ext, used)
                     sources[src] = PL.original_path(rt, v)
                 else:
-                    warnings.append(f"original indisponible pour {d.code} v{v.version_no}")
+                    warnings.append(f"original unavailable for {d.code} v{v.version_no}")
             docs.append(_doc_record(d, v, src, d.current_version_id == v.id, not plan["chunks"]))
         order = {v.id: i for i, (_, v) in enumerate(plan["rows"])}
         chunk_rows: list[Chunk] = []
@@ -166,7 +166,7 @@ def _build_export(rt: KnowledgeRuntime, s: Session, ex: KBExport, plan: dict, pr
                    "text": c.text, "text_sha256": c.text_sha256, "char_start": c.char_start, "char_end": c.char_end,
                    "doc_title": c.doc_title, "evidence_tag": c.evidence_tag, "topics": c.topics}
                   for c in sorted(chunk_rows, key=lambda c: (order[c.document_version_id], c.ordinal))]
-        prog(0.3, "écriture des fichiers")
+        prog(0.3, "writing files")
         kbj = {"id": kb.id, "code": kb.code, "name": kb.name, "description": kb.description, "domain": kb.domain,
                "kind": kb.kind, "languages": kb.languages or [], "chunking_params": kb.chunking_params,
                "embedder_fingerprint": kb.embedder_fingerprint}
@@ -252,12 +252,12 @@ def validate_import(rt: KnowledgeRuntime, job: JobContext | None, import_id: str
         for d in p.documents:
             red[d["redistribution"]] = red.get(d["redistribution"], 0) + 1
         if red.get("unknown") or red.get("restricted"):
-            warnings.append(f"droits : {red.get('unknown', 0)} document(s) de redistribution inconnue, "
-                            f"{red.get('restricted', 0)} restreint(s)")
+            warnings.append(f"rights: {red.get('unknown', 0)} document(s) with unknown redistribution, "
+                            f"{red.get('restricted', 0)} restricted")
         if any(conflicts[k] for k in ("kb", "documents", "versions", "chunks")):
-            warnings.append("conflits d'identifiants : de nouveaux identifiants seront attribués (import_map)")
+            warnings.append("identifier conflicts: new identifiers will be assigned (import_map)")
         if conflicts["code"]:
-            warnings.append("code de base déjà utilisé dans l'espace : un suffixe sera ajouté")
+            warnings.append("knowledge base code already used in the workspace: a suffix will be added")
         emb = p.manifest["embedding"]
         reuse = False
         if p.embeddings is not None:
@@ -265,11 +265,11 @@ def validate_import(rt: KnowledgeRuntime, job: JobContext | None, import_id: str
                 reuse = rt.embedder.ensure_fingerprint().key() == emb.get("key")
             except Exception:  # noqa: BLE001
                 reuse = False
-            warnings.append("embeddings réutilisés (empreinte identique)" if reuse else
-                            "embeddings non réutilisables (empreinte différente) : à recalculer")
+            warnings.append("embeddings reused (identical fingerprint)" if reuse else
+                            "embeddings not reusable (different fingerprint): to be recomputed")
         report = {"ok": already is None, "errors": ([] if already is None else
                                                       [{"code": "kb.import.already_imported",
-                                                        "message": "cette archive (même manifest.sha256) est déjà importée",
+                                                        "message": "this archive (same manifest.sha256) is already imported",
                                                         "details": {"kb_id": already}}]),
                   "warnings": warnings, "conflicts": conflicts, "already_imported": already,
                   "manifest_sha256": p.manifest_sha256,
@@ -303,7 +303,7 @@ def confirm_import(rt: KnowledgeRuntime, job: JobContext | None, import_id: str,
     path = rt.blobs.path_for(blob)
     p = af.open_and_validate(path)  # on ne fait jamais confiance à un rapport antérieur
     mode, target_id = opts.get("mode", "new_kb"), opts.get("target_kb_id")
-    prog(0.1, "archive validée")
+    prog(0.1, "archive validated")
     # --- 1. originaux → blobs (vérifiés par hash) AVANT toute écriture en base
     with zipfile.ZipFile(path) as z:
         for d in p.documents:
@@ -312,8 +312,8 @@ def confirm_import(rt: KnowledgeRuntime, job: JobContext | None, import_id: str,
                 with z.open(src) as fh:
                     sha, _ = rt.blobs.put_stream(fh, max_bytes=af.MAX_UNCOMPRESSED)
                 if sha != d["version"]["blob_sha256"]:
-                    raise af.ArchiveError("kb.import.integrity_failed", f"original altéré : {src}")
-    prog(0.3, "originaux stockés")
+                    raise af.ArchiveError("kb.import.integrity_failed", f"original tampered with: {src}")
+    prog(0.3, "originals stored")
     emb_ok = False
     if p.embeddings is not None:
         try:
@@ -326,7 +326,7 @@ def confirm_import(rt: KnowledgeRuntime, job: JobContext | None, import_id: str,
         try:
             if s.scalar(select(KBImport.id).where(KBImport.workspace_id == ws, KBImport.manifest_sha256 == p.manifest_sha256,
                                                   KBImport.status == "confirmed", KBImport.id != import_id)):
-                raise Conflict("archive déjà importée dans cet espace", code="kb.import.already_imported")
+                raise Conflict("archive already imported in this workspace", code="kb.import.already_imported")
             if mode == "new_version":
                 kb = get_kb(s, ws, target_id or "")
                 kb_map = {p.kb["id"]: kb.id}
@@ -455,6 +455,6 @@ def confirm_import(rt: KnowledgeRuntime, job: JobContext | None, import_id: str,
         try:
             rt.vector_for(kb.embedder_key).upsert(vec_records)
         except Exception as exc:  # noqa: BLE001 - reconstructible : `reindex`
-            result["index_pending"] = f"index vectoriel non alimenté ({type(exc).__name__}) : lancer reindex"
-    prog(1.0, "import terminé")
+            result["index_pending"] = f"vector index not populated ({type(exc).__name__}): run reindex"
+    prog(1.0, "import finished")
     return result

@@ -93,7 +93,7 @@ def post_command(exercise_id: str, body: schemas.CommandIn, p: Principal = Depen
         service.exercise_guard(session, p, exercise_id)
         if body.args:
             from ..core.errors import Unprocessable
-            raise Unprocessable("start n'accepte pas d'arguments", code="command.invalid_args")
+            raise Unprocessable("start takes no arguments", code="command.invalid_args")
         cid = service.start_exercise(ctx, mgr, p, exercise_id)
         session.expire_all()
         return {"id": cid, "kind": "start", "status": "applied",
@@ -109,7 +109,7 @@ def snapshot(exercise_id: str, p: Principal = Depends(AUDITOR), session: Session
 @router.get("/exercises/{exercise_id}/board", tags=["simulation"])
 def board(exercise_id: str, p: Principal = Depends(ANY), session: Session = Depends(get_session)):
     if not service.can_see_board(p):
-        raise Forbidden("le tableau n'est pas visible pour ce rôle", code="workspace.forbidden")
+        raise Forbidden("the board is not visible to this role", code="workspace.forbidden")
     return service.board_view(session, p, exercise_id)
 
 
@@ -130,14 +130,14 @@ def inbox(exercise_id: str, seat: str | None = None, p: Principal = Depends(ANY)
           session: Session = Depends(get_session)):
     ex = service.exercise_guard(session, p, exercise_id)
     if p.role == "observer":
-        raise Forbidden("boîtes privées non visibles", code="workspace.forbidden")
+        raise Forbidden("private inboxes not visible", code="workspace.forbidden")
     if p.role == "player":
         own, other = human.resolve_seat(session, p)
         human.forbidden_other_seat(p, seat, other.code)
         return service.inbox_view(session, ex, other.code)
     if not seat:
         from ..core.errors import Unprocessable
-        raise Unprocessable("paramètre 'seat' requis", code="inbox.seat_required")
+        raise Unprocessable("'seat' parameter required", code="inbox.seat_required")
     return service.inbox_view(session, ex, seat)
 
 

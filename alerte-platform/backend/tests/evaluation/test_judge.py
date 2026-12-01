@@ -64,7 +64,7 @@ def test_llm_judge_grounds_answers_keeps_humans_and_never_reads_gaps(env):
     d1 = out["dimensions"][0]["criteria"]
     assert d1[0]["answer"] == "yes" and d1[0]["assessor"] == "llm-judge:fake:judge-m" and d1[0]["reviewed_by"] is None
     assert {"kind": "event", "ref": {"seq": 2}} in d1[0]["evidence"]
-    assert d1[1]["answer"] == "not_assessed" and "aucune preuve valide" in d1[1]["note"]  # preuve inventée rejetée
+    assert d1[1]["answer"] == "not_assessed" and "no valid evidence" in d1[1]["note"]  # preuve inventée rejetée
     kept = next(c for c in out["dimensions"][1]["criteria"] if c["criterion_id"] == human)
     assert kept["answer"] == "no" and kept["note"] == "humain"  # jamais écrasé
     assert out["dimensions_assessed"] >= 13 - 1

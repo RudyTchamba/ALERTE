@@ -59,7 +59,7 @@ def allowed_visibilities(p: Principal) -> set[str]:
 def guard_exercise(ctx: AppContext, session: Session, p: Principal, exercise_id: str) -> None:
     guard = ctx.services.get("exercise_guard")
     if guard is None:
-        raise NotFound("exercice introuvable")
+        raise NotFound("exercise not found")
     guard(session, p, exercise_id)  # lève NotFound/Forbidden si l'exercice n'appartient pas à l'espace/jeton
 
 
@@ -100,7 +100,7 @@ def public_key(ctx: AppContext = Depends(get_ctx)):
     Message signé : `ALERTE-ANCHOR-v1|<exercise_id>|<seq>|<hash>` ; signature en base64."""
     signer = getattr(ctx.service("ledger"), "signer", None)
     if signer is None:
-        raise NotFound("aucune clé de signature configurée")
+        raise NotFound("no signing key configured")
     return {"algorithm": "Ed25519", "key_id": signer.key_id(), "public_key_pem": signer.public_pem(),
             "message_format": "ALERTE-ANCHOR-v1|<exercise_id>|<seq>|<hash>"}
 
@@ -114,7 +114,7 @@ def llm_call_detail(exercise_id: str, seq: int, p: Principal = Depends(require_r
     ev = session.scalar(select(LedgerEvent).where(LedgerEvent.exercise_id == exercise_id, LedgerEvent.seq == seq,
                                                   LedgerEvent.type == "LLM_CALL"))
     if ev is None:
-        raise NotFound("appel au modèle introuvable")
+        raise NotFound("model call not found")
     out: dict[str, Any] = {"seq": ev.seq, "meta": {k: v for k, v in (ev.payload or {}).items()
                                                    if not k.endswith("_blob_sha256")}}
     import hashlib

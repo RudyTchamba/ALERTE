@@ -37,14 +37,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--exercise", required=True)
-    ap.add_argument("--seq", type=int, default=None, help="n° de l'entrée à altérer (défaut : première décision)")
+    ap.add_argument("--seq", type=int, default=None, help="number of the entry to tamper with (default: first decision)")
     a = ap.parse_args()
     token = os.environ.get("ALERTE_TOKEN")
     if not token:
-        sys.exit("définissez ALERTE_TOKEN (jeton propriétaire ou auditeur)")
+        sys.exit("set ALERTE_TOKEN (owner or auditor token)")
     src = Path(a.data_dir).resolve() / "db" / "alerte.sqlite"
     if not src.exists():
-        sys.exit(f"base introuvable : {src}")
+        sys.exit(f"database not found: {src}")
     tmp = Path(tempfile.mkdtemp(prefix="alerte-tamper-"))
     (tmp / "db").mkdir()
     s, d = sqlite3.connect(src), sqlite3.connect(tmp / "db" / "alerte.sqlite")
@@ -56,15 +56,15 @@ def main() -> int:
         row = d.execute("SELECT seq, payload FROM ledger_event WHERE exercise_id=? AND type='DECISION' ORDER BY seq LIMIT 1",
                         (a.exercise,)).fetchone()
     if not row:
-        sys.exit("aucune entrée à altérer")
+        sys.exit("no entry to tamper with")
     content = json.loads(row[1])
     content["falsifie"] = True  # changement de CONTENU (un simple espace ne change pas les octets canoniques)
     d.execute("UPDATE ledger_event SET payload=? WHERE exercise_id=? AND seq=?", (json.dumps(content), a.exercise, row[0]))
     d.commit()
     d.close()
     cfg = dict(log_json=False, log_level="ERROR", llm_mode="scripted", embed_provider="fixture")
-    print(f"copie altérée : {tmp} (entrée n° {row[0]} modifiée)")
-    print("COPIE   :", verify(Settings(data_dir=tmp, **cfg), a.exercise, token))
+    print(f"tampered copy: {tmp} (entry no. {row[0]} modified)")
+    print("COPY    :", verify(Settings(data_dir=tmp, **cfg), a.exercise, token))
     print("ORIGINAL:", verify(Settings(data_dir=Path(a.data_dir), **cfg), a.exercise, token))
     return 0
 

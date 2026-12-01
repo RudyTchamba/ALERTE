@@ -17,7 +17,7 @@ def svc(ctx: Any, name: str) -> Any:
     try:
         return ctx.services[name]
     except KeyError as exc:
-        raise AppError(f"service '{name}' indisponible", code="service.unavailable", status_code=503) from exc
+        raise AppError(f"service '{name}' unavailable", code="service.unavailable", status_code=503) from exc
 
 
 def optional_svc(ctx: Any, name: str) -> Any | None:
@@ -55,7 +55,7 @@ def resolve_settings(raw: dict | None, default_cap: int) -> dict:
     try:
         s = ExerciseSettings(**(raw or {})).model_dump()
     except ValidationError as exc:
-        raise Unprocessable("paramètres d'exercice invalides", code="exercise.invalid_settings",
+        raise Unprocessable("invalid exercise settings", code="exercise.invalid_settings",
                             details={"errors": [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]}) from exc
     if s["max_llm_calls"] is None:
         s["max_llm_calls"] = default_cap

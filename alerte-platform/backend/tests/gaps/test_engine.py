@@ -45,7 +45,7 @@ def test_negative_search_counter_evidence_demotes_but_keeps_the_gap(env):
     d = env.client.get(f"{API}/gaps/{g['id']}", headers=env.owner).json()
     counters = [e for e in d["evidence"] if e["role"] == "counter"]
     assert {e["kind"] for e in counters} == {"negative_search", "chunk"} and d["negative_searches"][0]["verdict"] == "strong_hit"
-    assert any("contre-preuve" in n for n in g["detail"]["notes"])
+    assert any("counter-evidence" in n for n in g["detail"]["notes"])
     # un hit faible n'invalide pas
     env.search.docs.clear()
     env.search.add("CH-W", "DV1", ["action a1"], score=0.4)
@@ -143,7 +143,7 @@ def test_registry_not_reviewed_is_not_absent_mandate_end_to_end(env):
     env.detect("EX1")
     g = only(env, "EX1")
     assert g["evidence_basis"] == "inferred" and g["registry_state"] == "unreviewed"
-    assert any("registre non revu" in n for n in g["detail"]["notes"])
+    assert any("registry not reviewed" in n for n in g["detail"]["notes"])
 
 
 def test_signal_hypothesis_and_scripted_through_the_ledger(env):

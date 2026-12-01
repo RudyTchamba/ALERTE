@@ -29,13 +29,13 @@ from .schemas import (
 def get_scenario(session: Session, ws: str, scenario_id: str) -> Scenario:
     row = session.scalar(select(Scenario).where(Scenario.id == scenario_id, Scenario.workspace_id == ws))
     if row is None:
-        raise NotFound("scénario introuvable", code="scenario.not_found")
+        raise NotFound("scenario not found", code="scenario.not_found")
     return row
 
 
 def _editable(row: Scenario) -> Scenario:
     if row.archived_at is not None or row.status == "archived":
-        raise Conflict("scénario archivé : non modifiable", code="scenario.archived")
+        raise Conflict("scenario archived: cannot be modified", code="scenario.archived")
     return row
 
 
@@ -64,7 +64,7 @@ def create_scenario(session: Session, ws: str, data: ScenarioCreate) -> Scenario
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un scénario de ce code existe déjà", code="scenario.duplicate") from exc
+        raise Conflict("a scenario with this code already exists", code="scenario.duplicate") from exc
     return row
 
 
@@ -76,7 +76,7 @@ def update_scenario(session: Session, ws: str, scenario_id: str, data: ScenarioU
     if ch.get("status") == "ready" and lint_fn is not None:
         errors = [i for i in lint_fn(session, ws, scenario_id)["issues"] if i["severity"] == "error"]
         if errors:
-            raise Unprocessable("le scénario a des erreurs de lint : impossible de le déclarer prêt",
+            raise Unprocessable("the scenario has lint errors: it cannot be declared ready",
                                 code="scenario.lint_errors", details={"errors": errors})
     for k, v in ch.items():
         if v is None and k in ("code", "title", "description", "language", "version", "status", "is_template"):
@@ -85,7 +85,7 @@ def update_scenario(session: Session, ws: str, scenario_id: str, data: ScenarioU
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un scénario de ce code existe déjà", code="scenario.duplicate") from exc
+        raise Conflict("a scenario with this code already exists", code="scenario.duplicate") from exc
     return row
 
 
@@ -98,7 +98,7 @@ def archive_scenario(session: Session, ws: str, scenario_id: str) -> Scenario:
 def delete_scenario(session: Session, ws: str, scenario_id: str) -> None:
     row = get_scenario(session, ws, scenario_id)
     if ws_service.is_referenced(session, "scenario", scenario_id):
-        raise Conflict("ce scénario est utilisé par un exercice : archivez-le", code="scenario.in_use")
+        raise Conflict("this scenario is used by an exercise: archive it instead", code="scenario.in_use")
     for inj in list(session.scalars(select(Inject).where(Inject.scenario_id == scenario_id))):
         _delete_inject_rows(session, inj)
     session.flush()
@@ -128,7 +128,7 @@ def inject_out(session: Session, inj: Inject, warnings: list[str] | None = None)
 def get_inject(session: Session, ws: str, inject_id: str) -> Inject:
     row = session.scalar(select(Inject).where(Inject.id == inject_id, Inject.workspace_id == ws))
     if row is None:
-        raise NotFound("inject introuvable", code="inject.not_found")
+        raise NotFound("inject not found", code="inject.not_found")
     return row
 
 
@@ -170,14 +170,14 @@ def set_demands(session: Session, ws: str, inj: Inject, demands: list[DemandIn],
     warnings: list[str] = []
     if mandates is None or not hasattr(mandates, "action_exists"):
         if demands:
-            warnings.append("catalogue d'actions indisponible : les actions n'ont pas été vérifiées")
+            warnings.append("action catalogue unavailable: actions were not verified")
     else:
         for d in demands:
             if not mandates.action_exists(session, ws, d.action_code):
                 if strict:
-                    raise Unprocessable(f"action inconnue du catalogue : {d.action_code}", code="inject.unknown_action",
+                    raise Unprocessable(f"action unknown in the catalogue: {d.action_code}", code="inject.unknown_action",
                                         details={"action_code": d.action_code})
-                warnings.append(f"action inconnue du catalogue : {d.action_code}")
+                warnings.append(f"action unknown in the catalogue: {d.action_code}")
     session.execute(delete(InjectDemand).where(InjectDemand.inject_id == inj.id))
     session.flush()
     for pos, d in enumerate(demands):
@@ -239,7 +239,7 @@ def reorder_injects(session: Session, ws: str, scenario_id: str, ids: list[str])
     sc = _editable(get_scenario(session, ws, scenario_id))
     rows = {r.id: r for r in list_injects(session, ws, sc.id)}
     if len(ids) != len(set(ids)) or set(ids) != set(rows):
-        raise Unprocessable("l'ordre doit être une permutation exacte des injects du scénario", code="scenario.bad_order",
+        raise Unprocessable("the order must be an exact permutation of the scenario injects", code="scenario.bad_order",
                             details={"expected": sorted(rows)})
     for i, iid in enumerate(ids, 1):
         rows[iid].seq = i
@@ -310,7 +310,7 @@ def lint(session: Session, ws: str, scenario_id: str, mandates: Any = None, max_
                        "seq": inj.seq if inj else None, **extra})
 
     if not injects:
-        add("error", "scenario.no_injects", "le scénario ne contient aucun inject")
+        add("error", "scenario.no_injects", "the scenario contains no inject")
     checked_actions = False
     est_max, faults, recipients_total = 0, set(), 0
     for inj in injects:
@@ -318,43 +318,43 @@ def lint(session: Session, ws: str, scenario_id: str, mandates: Any = None, max_
         recipients_total += len(rec)
         est_max += len(rec) * ROUNDS * STEPS
         if not rec:
-            add("error", "inject.no_recipient", f"inject {inj.seq} sans destinataire", inj)
+            add("error", "inject.no_recipient", f"inject {inj.seq} without recipient", inj)
         for r in rec:
             if r not in known:
-                add("error", "inject.unknown_recipient", f"inject {inj.seq} : destinataire inconnu", inj, institution_id=r)
+                add("error", "inject.unknown_recipient", f"inject {inj.seq}: unknown recipient", inj, institution_id=r)
             elif known[r].archived_at is not None:
-                add("error", "inject.unknown_recipient", f"inject {inj.seq} : institution archivée ({known[r].code})", inj, institution_id=r)
+                add("error", "inject.unknown_recipient", f"inject {inj.seq}: archived institution ({known[r].code})", inj, institution_id=r)
         if len(active) >= 2 and rec and active <= set(rec):
-            add("warning", "inject.all_recipients", f"inject {inj.seq} adressé à toutes les institutions : "
-                "inégalité d'information impossible à observer (tous reçoivent la même chose)", inj)
+            add("warning", "inject.all_recipients", f"inject {inj.seq} addressed to all institutions: "
+                "information inequality cannot be observed (everyone receives the same thing)", inj)
         for d in dem:
             ok = _action_exists(mandates, session, ws, d.action_code)
             if ok is None:
                 checked_actions = checked_actions or False
             elif not ok:
-                add("error", "inject.unknown_action", f"inject {inj.seq} : action inconnue « {d.action_code} »", inj,
+                add("error", "inject.unknown_action", f"inject {inj.seq}: unknown action \"{d.action_code}\"", inj,
                     action_code=d.action_code)
         if dem and (mandates is None or not hasattr(mandates, "action_exists")) and not checked_actions:
-            add("warning", "scenario.actions_unchecked", "catalogue d'actions indisponible : demandes non vérifiées")
+            add("warning", "scenario.actions_unchecked", "action catalogue unavailable: requests not verified")
             checked_actions = True
         if inj.fault_mode not in VALID_FAULT_MODES:
-            add("error", "inject.unknown_fault_mode", f"inject {inj.seq} : mode de panne inconnu « {inj.fault_mode} »", inj)
+            add("error", "inject.unknown_fault_mode", f"inject {inj.seq}: unknown fault mode \"{inj.fault_mode}\"", inj)
         elif inj.fault_mode != "none":
             faults.add(inj.fault_mode)
         if not inj.body.strip():
-            add("warning", "inject.empty_body", f"inject {inj.seq} sans texte", inj)
+            add("warning", "inject.empty_body", f"inject {inj.seq} without text", inj)
     if injects and len(faults) < MIN_FAULT_MODES:
-        add("warning", "scenario.few_fault_modes", f"{len(faults)} mode(s) de panne distinct(s) ; au moins {MIN_FAULT_MODES} "
-            "recommandés pour couvrir les défaillances")
+        add("warning", "scenario.few_fault_modes", f"{len(faults)} distinct fault mode(s); at least {MIN_FAULT_MODES} "
+            "recommended to cover the failures")
     if est_max > max_llm_calls:
         add("warning", "scenario.budget_estimate",  # bloquant seulement dans la readiness (> plafond × 1,5)
             
-            f"estimation maximale de {est_max} appels LLM (plafond {max_llm_calls})")
+            f"maximum estimate of {est_max} LLM calls (cap {max_llm_calls})")
     return {"scenario_id": scenario_id, "ok": not any(i["severity"] == "error" for i in issues), "issues": issues,
             "stats": {"injects": len(injects), "recipients_total": recipients_total, "fault_modes": sorted(faults),
                       "distinct_fault_modes": len(faults),
                       "estimated_llm_calls": {"max": est_max, "typical": recipients_total * 2 * 2, "cap": max_llm_calls,
-                                              "formula": f"injects × destinataires × {ROUNDS} tours × {STEPS} pas"}}}
+                                              "formula": f"injects × recipients × {ROUNDS} rounds × {STEPS} steps"}}}
 
 
 def readiness_checks(session: Session, ws: str, scenario_id: str, mandates: Any = None, max_llm_calls: int = 199) -> list[dict[str, Any]]:
@@ -370,18 +370,18 @@ def readiness_checks(session: Session, ws: str, scenario_id: str, mandates: Any 
     bad_budget = est["max"] > max_llm_calls * 1.5
     return [
         {"id": "scenario.has_injects", "readiness_check": 4, "level": "blocking", "ok": not pick("scenario.no_injects"),
-         "message": "le scénario contient des injects", "details": pick("scenario.no_injects")},
+         "message": "the scenario contains injects", "details": pick("scenario.no_injects")},
         {"id": "scenario.recipients", "readiness_check": 4, "level": "blocking",
          "ok": not pick("inject.no_recipient", "inject.unknown_recipient"),
-         "message": "chaque inject a ≥ 1 destinataire existant", "details": pick("inject.no_recipient", "inject.unknown_recipient")},
+         "message": "each inject has at least 1 existing recipient", "details": pick("inject.no_recipient", "inject.unknown_recipient")},
         {"id": "scenario.actions", "readiness_check": 4, "level": "blocking", "ok": not pick("inject.unknown_action"),
-         "message": "chaque demande référence une action du catalogue", "details": pick("inject.unknown_action")},
+         "message": "each request references an action from the catalogue", "details": pick("inject.unknown_action")},
         {"id": "scenario.fault_modes", "readiness_check": 4, "level": "blocking", "ok": not pick("inject.unknown_fault_mode"),
-         "message": "modes de panne valides", "details": pick("inject.unknown_fault_mode")},
+         "message": "valid fault modes", "details": pick("inject.unknown_fault_mode")},
         {"id": "scenario.information_equality", "readiness_check": 4, "level": "warning", "ok": not pick("inject.all_recipients"),
-         "message": "aucun inject adressé à toutes les institutions", "details": pick("inject.all_recipients")},
+         "message": "no inject addressed to all institutions", "details": pick("inject.all_recipients")},
         {"id": "scenario.budget", "readiness_check": 9, "level": "blocking" if bad_budget else "warning", "ok": not over,
-         "message": f"budget estimé {est['max']} appels pour un plafond de {max_llm_calls}", "details": [est]},
+         "message": f"estimated budget {est['max']} calls for a cap of {max_llm_calls}", "details": [est]},
     ]
 
 

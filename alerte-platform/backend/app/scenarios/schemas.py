@@ -78,7 +78,7 @@ class _InjectFields(BaseModel):
     @classmethod
     def _fm(cls, v: str) -> str:
         if v not in VALID_FAULT_MODES:
-            raise ValueError(f"mode de panne inconnu : {v}")
+            raise ValueError(f"unknown fault mode: {v}")
         return v
 
 
@@ -94,7 +94,7 @@ class InjectCreate(_InjectFields):
         import re
         for t in v:
             if not re.match(TAG_PATTERN, t):
-                raise ValueError(f"étiquette invalide : {t}")
+                raise ValueError(f"invalid tag: {t}")
         return list(dict.fromkeys(v))
 
 
@@ -112,7 +112,7 @@ class InjectUpdate(BaseModel):
     @classmethod
     def _fm(cls, v: str | None) -> str | None:
         if v is not None and v not in VALID_FAULT_MODES:
-            raise ValueError(f"mode de panne inconnu : {v}")
+            raise ValueError(f"unknown fault mode: {v}")
         return v
 
     @field_validator("tags")

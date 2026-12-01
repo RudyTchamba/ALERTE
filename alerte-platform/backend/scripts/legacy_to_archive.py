@@ -1,14 +1,14 @@
 #!/usr/bin/env python
-"""Convertit l'index du prototype (`alerte/index/documents.json` + `chunks.jsonl`) en archives `alerte-kb-archive` 1.0.0.
+"""Converts the prototype index (`alerte/index/documents.json` + `chunks.jsonl`) into `alerte-kb-archive` 1.0.0 archives.
 
-Aucune ré-extraction : le texte déjà extrait est réutilisé tel quel (doc 07 §7.8). Les droits ne sont pas connus :
-`redistribution = unknown` partout, `reliability` d'après `alerte/data/manifest.csv`. Les chemins absolus du prototype ne
-sont jamais recopiés. Fonctionne sous Linux, Windows et macOS :
+No re-extraction: the already extracted text is reused as is (doc 07 §7.8). Rights are not known:
+`redistribution = unknown` everywhere, `reliability` taken from `alerte/data/manifest.csv`. Absolute paths of the prototype are
+never copied. Works on Linux, Windows and macOS:
 
-    python scripts/legacy_to_archive.py --out ./legacy-archives            # une archive par collection
-    python scripts/legacy_to_archive.py --out ./legacy-all.zip --single     # une seule archive
+    python scripts/legacy_to_archive.py --out ./legacy-archives            # one archive per collection
+    python scripts/legacy_to_archive.py --out ./legacy-all.zip --single     # a single archive
 
-Les archives s'importent ensuite par l'API (`POST /knowledge-bases/import`), ce qui teste aussi l'import.
+The archives are then imported through the API (`POST /knowledge-bases/import`), which also tests the import.
 """
 from __future__ import annotations
 
@@ -41,11 +41,11 @@ def _find_legacy() -> Path:
 LEGACY_DIR = _find_legacy()
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 COLLECTIONS = {
-    "AE": ("AE", "Émirats arabes unis (prototype)", "national"),
-    "CM": ("CM", "Cameroun (prototype)", "national"),
-    "GL": ("GL", "Pratiques mondiales (prototype)", "global_practices"),
-    "SCN": ("SCN", "Matériaux de scénario fictifs (prototype)", "scenario"),
-    "ITU": ("ITU", "Références ITU (prototype)", "global_practices"),
+    "AE": ("AE", "United Arab Emirates (prototype)", "national"),
+    "CM": ("CM", "Cameroon (prototype)", "national"),
+    "GL": ("GL", "Global practices (prototype)", "global_practices"),
+    "SCN": ("SCN", "Fictional scenario materials (prototype)", "scenario"),
+    "ITU": ("ITU", "ITU references (prototype)", "global_practices"),
 }
 RELIABILITY = {"official": "official", "summary": "summary", "unofficial": "unofficial", "not_found": "not_found",
                "fictional": "unofficial"}
@@ -105,11 +105,11 @@ def build_archive(out: Path, kb_code: str, kb_name: str, kind: str, docs: list[d
                         "original_name": Path(d.get("file", "")).name or None,
                         "extraction_method": (ch[0].get("extraction") if ch else None), "extraction_quality": None,
                         "pages_to_review": pages, "status": "needs_review" if flagged else "ready",
-                        "note": "converti depuis l'index du prototype (texte déjà extrait ; originaux non inclus)",
+                        "note": "converted from the prototype index (text already extracted; originals not included)",
                         "supersedes_id": None, "source_file": None,
                         "quality_report": {"legacy": True, "notes": d.get("notes"), "topics": d.get("topics", []),
                                            "institutions": d.get("institutions", []), "chunks": len(ch),
-                                           "pages_to_review": pages, "warnings": ["pages sans numéro (index du prototype)"]}}})
+                                           "pages_to_review": pages, "warnings": ["pages without number (prototype index)"]}}})
         red["unknown"] += 1
         langs[d.get("language") or "und"] += 1
         for i, c in enumerate(ch):
@@ -120,7 +120,7 @@ def build_archive(out: Path, kb_code: str, kb_name: str, kind: str, docs: list[d
                           "char_end": None, "doc_title": d["title"][:500],
                           "evidence_tag": "assumed" if fictional else "documented", "topics": c.get("topics") or None})
     w = af.ArchiveWriter(out)
-    kbj = {"id": kb_id, "code": kb_code, "name": kb_name, "description": "Importé depuis le prototype ALERTE (index du 2026-11-11).",
+    kbj = {"id": kb_id, "code": kb_code, "name": kb_name, "description": "Imported from the ALERTE prototype (index of 2026-11-11).",
            "domain": "early_warning", "kind": kind, "languages": sorted(langs), "chunking_params": {"strategy": "legacy"},
            "embedder_fingerprint": None}
     w.add_bytes("data/kb.json", canonical_bytes(kbj), 1)
@@ -135,18 +135,18 @@ def build_archive(out: Path, kb_code: str, kb_name: str, kind: str, docs: list[d
         "embedding": {"included": False}, "chunking": {"strategy": "legacy"},
         "documents_summary": {"count": len(drecs), "licenses": {"unspecified": len(drecs)}, "redistribution": dict(red)},
         "provenance": {"tool": "scripts/legacy_to_archive.py", "source": "alerte/index/documents.json + chunks.jsonl"},
-        "warnings": ["redistribution=unknown pour tous les documents : export ouvert vide tant que les droits ne sont pas qualifiés",
-                     "chunks sans numéro de page ; aucun embedding (à calculer après import)"]}
+        "warnings": ["redistribution=unknown for all documents: open export is empty until the rights are qualified",
+                     "chunks without page number; no embedding (to be computed after import)"]}
     sha = w.finish(manifest)
     return {"file": str(out), "documents": len(drecs), "chunks": len(crecs), "manifest_sha256": sha}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", required=True, type=Path, help="dossier (une archive par collection) ou fichier .zip (avec --single)")
+    ap.add_argument("--out", required=True, type=Path, help="folder (one archive per collection) or .zip file (with --single)")
     ap.add_argument("--index-dir", type=Path, default=LEGACY_DIR / "index")
     ap.add_argument("--manifest", type=Path, default=LEGACY_DIR / "data" / "manifest.csv")
-    ap.add_argument("--single", action="store_true", help="une seule archive pour toutes les collections")
+    ap.add_argument("--single", action="store_true", help="a single archive for all collections")
     a = ap.parse_args(argv)
     docs, chunks, reliability, review = read_inputs(a.index_dir, a.manifest)
     by_doc: dict[str, list[dict]] = {}
@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.single or a.out.suffix.lower() == ".zip":
         out = a.out if a.out.suffix.lower() == ".zip" else a.out / "alerte-kb-legacy.zip"
         out.parent.mkdir(parents=True, exist_ok=True)
-        results.append(build_archive(out, "LEGACY", "Corpus du prototype ALERTE", "mixed", docs, by_doc, reliability, review))
+        results.append(build_archive(out, "LEGACY", "ALERTE prototype corpus", "mixed", docs, by_doc, reliability, review))
     else:
         a.out.mkdir(parents=True, exist_ok=True)
         groups: dict[str, list[dict]] = {}

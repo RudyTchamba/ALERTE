@@ -26,7 +26,7 @@ def safe(v: Any) -> Any:
 
 def gap_rows(c: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
-    for section, items in (("constat", c["findings"]), ("hypothese", c["hypotheses"])):
+    for section, items in (("finding", c["findings"]), ("hypothesis", c["hypotheses"])):
         for f in items:
             row = {k: f.get(k) for k in CSV_COLUMNS if k not in ("section", "gap_id", "institutions")}
             row.update(section=section, gap_id=f["id"], institutions="; ".join(f.get("institutions") or []))
@@ -67,25 +67,25 @@ def render_xlsx(c: dict[str, Any]) -> bytes:
 
     led = c["cover"]["ledger"]
     ws = wb.active
-    ws.title = "Intégrité"
-    sheet(ws, ["Champ", "Valeur"], [
-        ["Rapport", c["title"]], ["Version", c["cover"]["version_no"]], ["Généré le", c["cover"]["generated_at"]],
-        ["Exercice", f"{c['cover']['exercise'].get('code')} {c['cover']['exercise'].get('id')}"],
-        ["Mode IA", c["cover"].get("ai_mode")], ["Étiquette", c["cover"].get("ai_label") or ""],
-        ["Hash du snapshot", c["cover"].get("snapshot_sha256")], ["Tête du ledger (seq)", led.get("head_seq")],
-        ["Tête du ledger (hash)", led.get("head_hash")], ["Ledger vérifié", "intact" if (led.get("verify") or {}).get("ok") else "ÉCHEC"]],
+    ws.title = "Integrity"
+    sheet(ws, ["Field", "Value"], [
+        ["Report", c["title"]], ["Version", c["cover"]["version_no"]], ["Generated on", c["cover"]["generated_at"]],
+        ["Exercise", f"{c['cover']['exercise'].get('code')} {c['cover']['exercise'].get('id')}"],
+        ["AI mode", c["cover"].get("ai_mode")], ["Label", c["cover"].get("ai_label") or ""],
+        ["Snapshot hash", c["cover"].get("snapshot_sha256")], ["Ledger head (seq)", led.get("head_seq")],
+        ["Ledger head (hash)", led.get("head_hash")], ["Ledger verified", "intact" if (led.get("verify") or {}).get("ok") else "FAILED"]],
         {1: 28, 2: 90})
     rows = gap_rows(c)
-    sheet(wb.create_sheet("Lacunes"), CSV_COLUMNS, [[r.get(k) for k in CSV_COLUMNS] for r in rows], {6: 48, 19: 70})
-    sheet(wb.create_sheet("Preuves"), ["Lacune", "Type", "Rôle", "Référence", "Extrait"],
+    sheet(wb.create_sheet("Gaps"), CSV_COLUMNS, [[r.get(k) for k in CSV_COLUMNS] for r in rows], {6: 48, 19: 70})
+    sheet(wb.create_sheet("Evidence"), ["Gap", "Type", "Role", "Reference", "Excerpt"],
           [[e["gap_id"], e["kind"], e["role"], e["ref"], e["excerpt"]] for e in c["annexes"]["evidence_index"]], {4: 40, 5: 70})
-    sheet(wb.create_sheet("Références"), ["Lacune", "Juridiction", "Instrument", "Article", "Résumé", "Contraignant", "URL", "Statut", "Message"],
+    sheet(wb.create_sheet("References"), ["Gap", "Jurisdiction", "Instrument", "Article", "Summary", "Binding", "URL", "Status", "Message"],
           [[r["gap_title"], x.get("jurisdiction"), x.get("instrument"), x.get("article"), x.get("summary"), x.get("binding"), x.get("url"),
             x.get("status"), r.get("message")]
            for r in c["references"] for x in (r["references"] or [{}])], {5: 60})  # une lacune SANS référence : ligne avec le seul message
-    sheet(wb.create_sheet("Plan"), ["Lacune", "Recommandation", "Propriétaire", "Échéance", "Statut", "KPI"],
+    sheet(wb.create_sheet("Plan"), ["Gap", "Recommendation", "Owner", "Due date", "Status", "KPI"],
           [[a["gap_title"], a["recommendation"], a["owner"], a["due_date"], a["status"], a["kpi"]] for a in c["improvement_plan"]], {2: 60})
-    sheet(wb.create_sheet("Revues"), ["Lacune", "Relecteur", "Action", "De", "À", "Réalité", "Commentaire", "Date"],
+    sheet(wb.create_sheet("Reviews"), ["Gap", "Reviewer", "Action", "From", "To", "Reality", "Comment", "Date"],
           [[h["gap_title"], h["reviewer"], h["action"], h["from_status"], h["to_status"], h["reality_label"], h["comment"], h["created_at"]]
            for h in c["reviews"]["history"]], {7: 50})
     buf = io.BytesIO()

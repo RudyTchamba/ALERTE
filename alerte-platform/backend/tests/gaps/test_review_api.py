@@ -159,7 +159,7 @@ def test_references_require_a_source_and_two_jurisdictions(env, gap):
     assert env.client.post(f"{API}/gaps/{gid}/references", json={"reference_id": r1.json()["id"]}, headers=env.owner).status_code == 409
     l2 = env.client.post(f"{API}/gaps/{gid}/references", json={"reference_id": same.json()["id"]}, headers=env.owner)
     st = status()
-    assert st["status"] == "insufficient_sources" and st["count"] == 1 and "insuffisantes : 1" in st["message"]  # même juridiction
+    assert st["status"] == "insufficient_sources" and st["count"] == 1 and "sources: 1 found" in st["message"]  # même juridiction
     l3 = env.client.post(f"{API}/gaps/{gid}/references", json={"reference_id": u.json()["id"]}, headers=env.owner)
     assert status()["status"] == "sufficient" and status()["jurisdictions"] == ["j1", "j2"]
     # refuser une suggestion la retire du décompte

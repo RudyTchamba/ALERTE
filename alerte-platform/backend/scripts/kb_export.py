@@ -59,7 +59,7 @@ def main() -> int:
     ap.add_argument("--api", default="http://localhost:8020")
     ap.add_argument("--token", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--collections", required=True, help="périmètre OBLIGATOIRE, ex. CM ou CM,AE (aucun défaut global)")
+    ap.add_argument("--collections", required=True, help="REQUIRED scope, e.g. CM or CM,AE (no global default)")
     a = ap.parse_args()
     c = httpx.Client(base_url=a.api.rstrip("/") + "/api/v1", headers={"Authorization": f"Bearer {a.token}"}, timeout=600)
 
@@ -167,25 +167,25 @@ def main() -> int:
                     "published_version_no": ov.get("published_version_no"), "embedded_chunks": ov.get("embedded_chunks"),
                     "embedder_key": ov.get("embedder_key"), "chunks_with_text_published": sum(1 for x in pub_chunks if x["text"]),
                     "records_with_text_published": sum(1 for x in pub_records if x["content"]),
-                    "content_policy": "texte publié uniquement pour redistribution=allowed ; voir docs/knowledge-base/publication-policy.md"}
+                    "content_policy": "text published only for redistribution=allowed; see docs/knowledge-base/publication-policy.md"}
         (a.out / col / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        desc = {"CM": "17 PDF : lois, décrets, plan de contingence, rapports (français/anglais)",
-                "AE": "9 PDF : décrets-lois fédéraux, charte et stratégie IA, spécification cell broadcast (anglais)",
-                "GL": "16 PDF : textes UE, États-Unis, Philippines, ONU/ITU/OMS, Union africaine, NIST",
-                "ITU": "2 PDF : Recommandation Y.3172 et rapport AI Ready"}.get(col, "")
+        desc = {"CM": "17 PDFs: laws, decrees, contingency plan, reports (French/English)",
+                "AE": "9 PDFs: federal decree-laws, AI charter and strategy, cell broadcast specification (English)",
+                "GL": "16 PDFs: EU, United States, Philippines, UN/ITU/WHO, African Union, NIST texts",
+                "ITU": "2 PDFs: Recommendation Y.3172 and AI Ready report"}.get(col, "")
         full_idx = bool(manifest["embedded_chunks"]) and manifest["embedded_chunks"] == manifest["chunks"]
-        (a.out / col / "README.md").write_text(
-            f"# {col} — {kb['name']}\n\n{desc}. Construite par le pipeline d'ALERTE à partir des PDF originaux (lecture seule).\n\n"
+        (a.out / col / "SUMMARY.md").write_text(
+            f"# {col} — {kb['name']}\n\n{desc}. Built by the ALERTE pipeline from the original PDFs (read-only).\n\n"
             f"* **{manifest['documents']} documents**, **{manifest['knowledge_records']} Knowledge Records**, **{manifest['chunks']} chunks** ; "
-            f"chunks avec texte publié : **{manifest['chunks_with_text_published']}** (le texte n'est publié que pour `redistribution_status = allowed` : "
+            f"chunks with published text: **{manifest['chunks_with_text_published']}** (text is published only for `redistribution_status = allowed`: "
             "`docs/knowledge-base/publication-policy.md`).\n"
-            f"* Vecteurs calculés : **{manifest['embedded_chunks'] or 0} / {manifest['chunks']}** (modèle : {manifest['embedder_key'] or 'aucun'}) — recherche "
-            f"**{'hybride' if full_idx else 'lexicale (dégradée) tant que l’index vectoriel est incomplet'}**.\n"
-            "* Fichiers : `manifest.json`, `documents.jsonl`, `expected_documents.jsonl`, `records/knowledge_records.jsonl`, `chunks/chunks.jsonl`"
-            f"{', `graph/` (institutions, mandats, relations et sources)' if col == 'CM' else ''}.\n"
-            f"* Texte complet pour usage interne : `knowledge_bases/_local/{col}/` (non suivi par Git).\n", encoding="utf-8")
+            f"* Vectors computed: **{manifest['embedded_chunks'] or 0} / {manifest['chunks']}** (model: {manifest['embedder_key'] or 'none'}) — search "
+            f"**{'hybrid' if full_idx else 'lexical (degraded) while the vector index is incomplete'}**.\n"
+            "* Files: `manifest.json`, `documents.jsonl`, `expected_documents.jsonl`, `records/knowledge_records.jsonl`, `chunks/chunks.jsonl`"
+            f"{', `graph/` (institutions, mandates, relations and sources)' if col == 'CM' else ''}.\n"
+            f"* Full text for internal use: `knowledge_bases/_local/{col}/` (not tracked by Git).\n", encoding="utf-8")
         print(f"[export] {col}: {len(documents)} documents, {len(pub_records)} Knowledge Records, {len(pub_chunks)} chunks "
-              f"(texte publié : {manifest['chunks_with_text_published']} chunks)")
+              f"(published text: {manifest['chunks_with_text_published']} chunks)")
     for gpath in sorted(CUR.glob("mandates.*.json")):
         col = gpath.stem.split(".")[1]
         if col not in kbs:
@@ -219,10 +219,10 @@ def main() -> int:
             jl(gb / "graph" / "mandates.jsonl", mm)
             jl(gb / "graph" / "relations.jsonl", rel)
         unresolved = [m["ref"] for m in mand_loc for sx in m["sources"] if not sx["resolved"]]
-        print(f"[graph] {col}: {len(mand_loc)} mandats, sources non résolues dans le texte extrait : {unresolved or 'aucune'}")
+        print(f"[graph] {col}: {len(mand_loc)} mandates, sources not resolved in the extracted text: {unresolved or 'none'}")
 
     (a.out / "publication_manifest.json").write_text(json.dumps({
-        "policy": "allowed → texte publié ; restricted/unknown → métadonnées seulement",
+        "policy": "allowed → text published; restricted/unknown → metadata only",
         "included_with_text": [x for x in publication["included"]], "withheld_restricted": [x for x in publication["withheld"]],
         "pending_verification_unknown_rights": [x for x in publication["pending_verification"]], "totals": dict(totals)},
         ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

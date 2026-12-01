@@ -1,7 +1,7 @@
-# Image « application » d'ALERTE : API FastAPI + interface React (servie par l'API) + Tesseract (OCR fra/eng/ara).
-# Construire depuis alerte-platform/ :  docker build -f deploy/docker/Dockerfile -t alerte-app .
-# Les MODÈLES d'IA ne sont PAS dans cette image : ils sont joints par URL (ALERTE_LLM_BASE_URL, ALERTE_EMBED_BASE_URL).
-# STATUT : écrit à partir des fichiers du dépôt ; la construction complète n'a pas été exécutée dans cet environnement (voir docs/deploiement/).
+# ALERTE "application" image: FastAPI API + React interface (served by the API) + Tesseract (OCR fra/eng/ara).
+# Build from alerte-platform/ :  docker build -f deploy/docker/Dockerfile -t alerte-app .
+# The AI MODELS are NOT in this image: they are reached by URL (ALERTE_LLM_BASE_URL, ALERTE_EMBED_BASE_URL).
+# STATUS: written from the repository files; the full build has not been run in this environment (see backend/README.md, section 11).
 
 FROM node:22-slim AS web
 WORKDIR /src/frontend
@@ -19,9 +19,9 @@ WORKDIR /app/backend
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./
-# L'API sert frontend/dist si le dossier existe (backend/app/main.py) : même arborescence relative que dans le dépôt.
+# The API serves frontend/dist when the folder exists (backend/app/main.py): same relative layout as in the repository.
 COPY --from=web /src/frontend/dist /app/frontend/dist
-# Donnée persistante dans un volume (jamais dans l'image) ; l'OCR utilise les langues installées ci-dessus.
+# Persistent data lives in a volume (never in the image); OCR uses the languages installed above.
 ENV ALERTE_DATA_DIR=/data \
     ALERTE_LOG_JSON=true \
     PYTHONUNBUFFERED=1

@@ -95,7 +95,7 @@ def extract_json_text(text: str) -> str | None:
 _STRATEGIES = ("json_schema", "ollama_format", "json_object", "plain")
 # Paramètres de requête supplémentaires autorisés dans `profil.extra.request_body` (liste blanche : jamais de champ arbitraire). Servent surtout à
 # désactiver la « réflexion » des modèles qui la pratiquent par défaut, ex. {"chat_template_kwargs": {"enable_thinking": false}} (vLLM).
-# Le support dépend du serveur ET du modèle : un paramètre inconnu est ignoré ou refusé (HTTP 400) selon le serveur ; voir docs/runbooks.
+# Support depends on the server AND the model: an unknown parameter is ignored or refused (HTTP 400) depending on the server; see backend/README.md, section 5.
 ALLOWED_REQUEST_BODY = {"chat_template_kwargs": dict, "reasoning_effort": str}
 
 
@@ -104,13 +104,13 @@ def validate_request_body(body: Any) -> dict[str, Any]:
     if body in (None, {}):
         return {}
     if not isinstance(body, dict):
-        raise ValueError("request_body doit être un objet JSON")
+        raise ValueError("request_body must be a JSON object")
     bad = sorted(set(body) - set(ALLOWED_REQUEST_BODY))
     if bad:
-        raise ValueError(f"champ(s) non autorisé(s) dans request_body : {', '.join(bad)} (autorisés : {', '.join(ALLOWED_REQUEST_BODY)})")
+        raise ValueError(f"field(s) not allowed in request_body: {', '.join(bad)} (allowed: {', '.join(ALLOWED_REQUEST_BODY)})")
     for k, v in body.items():
         if not isinstance(v, ALLOWED_REQUEST_BODY[k]):
-            raise ValueError(f"request_body.{k} : type attendu {ALLOWED_REQUEST_BODY[k].__name__}")
+            raise ValueError(f"request_body.{k}: expected type {ALLOWED_REQUEST_BODY[k].__name__}")
     return dict(body)
 _strategy_cache: dict[str, str] = {}
 
@@ -123,11 +123,11 @@ class OpenAICompatProvider:
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None, timeout_s: float = 120.0,
                  extra_body: dict[str, Any] | None = None) -> None:
         if urlsplit(base_url).scheme not in ("http", "https"):
-            raise ProviderUnavailable("endpoint invalide (schéma http/https attendu)")
+            raise ProviderUnavailable("invalid endpoint (http/https scheme expected)")
         try:
             self.extra_body = validate_request_body(extra_body)
         except ValueError as exc:
-            raise ProviderUnavailable(f"profil de modèle invalide : {exc}") from exc
+            raise ProviderUnavailable(f"invalid model profile: {exc}") from exc
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
@@ -167,38 +167,38 @@ class OpenAICompatProvider:
         cached = _strategy_cache.get(self.base_url)
         if cached in strategies:
             strategies = strategies[strategies.index(cached):]
-        last = "aucune réponse"
+        last = "no response"
         t0 = time.monotonic()
         for strat in strategies:
             try:
                 resp = httpx.post(self.url, json=self._payload(strat, messages, schema, temperature, max_tokens),
                                   headers=headers, timeout=httpx.Timeout(self.timeout_s))
             except httpx.TimeoutException as exc:
-                raise ProviderUnavailable(f"délai dépassé ({self.timeout_s}s)") from exc
+                raise ProviderUnavailable(f"timed out ({self.timeout_s}s)") from exc
             except httpx.HTTPError as exc:
-                raise ProviderUnavailable(f"erreur réseau : {type(exc).__name__}") from exc
+                raise ProviderUnavailable(f"network error: {type(exc).__name__}") from exc
             if resp.status_code >= 500:
-                raise ProviderUnavailable(f"HTTP {resp.status_code} du fournisseur")
+                raise ProviderUnavailable(f"HTTP {resp.status_code} from provider")
             if resp.status_code in (401, 403):
-                raise ProviderUnavailable(f"HTTP {resp.status_code} : accès refusé")
+                raise ProviderUnavailable(f"HTTP {resp.status_code}: access denied")
             if resp.status_code >= 400:  # format non supporté → stratégie suivante
-                last = f"HTTP {resp.status_code} avec la stratégie {strat}"
+                last = f"HTTP {resp.status_code} with strategy {strat}"
                 continue
             try:
                 data = resp.json()
                 text = data["choices"][0]["message"]["content"]
                 usage = data.get("usage") or {}
             except (ValueError, KeyError, IndexError, TypeError) as exc:
-                raise ProviderUnavailable("réponse du fournisseur illisible") from exc
+                raise ProviderUnavailable("unreadable provider response") from exc
             if not isinstance(text, str) or not text.strip():
-                raise ProviderUnavailable("réponse vide du fournisseur")
+                raise ProviderUnavailable("empty provider response")
             _strategy_cache[self.base_url] = strat
             return RawCompletion(
                 text=text, model=str(data.get("model") or self.model), provider=self.name,
                 tokens_in=int(usage.get("prompt_tokens") or 0), tokens_out=int(usage.get("completion_tokens") or 0),
                 ms=int((time.monotonic() - t0) * 1000), request_sha256=request_sha256(messages, schema),
                 response_sha256=sha256_hex(text), endpoint=self.endpoint)
-        raise ProviderUnavailable(f"aucun format de sortie accepté : {last}")
+        raise ProviderUnavailable(f"no accepted output format: {last}")
 
 
 # --------------------------------------------------------------------------- scripted
@@ -288,7 +288,7 @@ class CassetteProvider:
     @classmethod
     def from_file(cls, path: Path, blobs: Any = None) -> CassetteProvider:
         if not path.is_file():
-            raise CassetteError(f"cassette introuvable : {path.name}")
+            raise CassetteError(f"cassette not found: {path.name}")
         entries: dict[tuple[str, str], dict[str, Any]] = {}
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.strip():
@@ -314,13 +314,13 @@ class CassetteProvider:
         if entry is None:
             same_step = [k for k in self.entries if k[0] == step_key]
             if same_step:
-                raise CassetteError(f"cassette divergente à l'étape {step_key} : le prompt a changé "
-                                    f"(attendu {same_step[0][1][:12]}…, reçu {req[:12]}…)")
-            raise CassetteError(f"aucune réponse enregistrée pour l'étape {step_key}")
+                raise CassetteError(f"cassette mismatch at step {step_key}: the prompt changed "
+                                    f"(expected {same_step[0][1][:12]}…, received {req[:12]}…)")
+            raise CassetteError(f"no recorded response for step {step_key}")
         text = entry.get("response_text")
         if text is None:
             if self.blobs is None or not entry.get("response_sha256"):
-                raise CassetteError(f"réponse introuvable pour l'étape {step_key}")
+                raise CassetteError(f"response not found for step {step_key}")
             text = self.blobs.read_bytes(entry["response_sha256"]).decode("utf-8")
         self.used.add((step_key, req))
         return RawCompletion(text=text, model=str(entry.get("model") or "cassette"), provider=self.name,
@@ -417,21 +417,21 @@ def provider_for(profile: Any, settings: Settings, *, blobs: Any = None) -> Any:
     if spec.provider == "cassette":
         name = (spec.extra or {}).get("cassette")
         if not isinstance(name, str) or not _NAME_OK.match(name):
-            raise CassetteError("profil cassette : nom de cassette absent ou invalide (extra.cassette)")
+            raise CassetteError("cassette profile: cassette name missing or invalid (extra.cassette)")
         return CassetteProvider.from_file(settings.resolved_data_dir / "cassettes" / f"{name}.jsonl", blobs)
     if spec.provider == "openai_compat":
         ref = spec.endpoint_ref or "ALERTE_LLM_BASE_URL"
         base = resolve_config(ref, settings)
         if not base:
-            raise ProviderUnavailable(f"endpoint non configuré : définir la variable {ref}")
+            raise ProviderUnavailable(f"endpoint not configured: set the variable {ref}")
         key_ref = (spec.extra or {}).get("api_key_ref")
         if key_ref and not str(key_ref).upper().startswith("ALERTE_"):
             # la clé d'API part vers le serveur configuré : un profil ne peut donc désigner qu'une variable d'ALERTE (jamais AWS_*, etc.)
-            raise ProviderUnavailable("api_key_ref doit désigner une variable ALERTE_* (jamais une variable arbitraire)")
+            raise ProviderUnavailable("api_key_ref must designate an ALERTE_* variable (never an arbitrary variable)")
         api_key = resolve_config(key_ref, settings) if key_ref else settings.llm_api_key
         model = spec.model or settings.llm_model
         if not model:
-            raise ProviderUnavailable("modèle non configuré (profil ou ALERTE_LLM_MODEL)")
+            raise ProviderUnavailable("model not configured (profile or ALERTE_LLM_MODEL)")
         return OpenAICompatProvider(base, model, api_key=api_key, timeout_s=spec.timeout_s or settings.llm_timeout_s,
                                     extra_body=(spec.extra or {}).get("request_body"))
-    raise ProviderUnavailable(f"fournisseur inconnu : {spec.provider}")
+    raise ProviderUnavailable(f"unknown provider: {spec.provider}")

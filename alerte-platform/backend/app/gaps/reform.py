@@ -147,7 +147,7 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
     gap = service.get_gap(session, workspace_id, gap_id, role)
     engine = ctx.services.get("gap_engine")
     if engine is None:
-        raise NotFound("moteur de lacunes indisponible")
+        raise NotFound("gap engine unavailable")
     snapshot, _ = engine.load_snapshot(session, gap.exercise_id)
     snapshot_sha, code = _exercise_meta(session, gap.exercise_id)
     lang = ((snapshot.get("scenario") or {}).get("language") or "fr")[:2]
@@ -182,7 +182,7 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
     hits_list = (list(framework.values()) + rest)[:MAX_HITS]
     hits = {h.chunk_id: h for h in hits_list}  # ensemble de récupération = exactement ce que le modèle a lu
     if not hits_list:
-        raise Unprocessable("aucun extrait du corpus de l'exercice : impossible d'ancrer un projet de texte",
+        raise Unprocessable("no excerpt from the exercise corpus: cannot anchor a draft text",
                             code="reform.no_sources")
 
     insts = ", ".join(names.get(i, i) for i in (gap.institution_ids or [])) or "(none: no institution holds this action)"
@@ -218,7 +218,7 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
         if attempt == 0:
             msgs = msgs + [LLMMessage("assistant", raw.text[:2000]), LLMMessage("user", hint)]
     if draft is None:
-        raise Unprocessable("le modèle n'a pas produit de projet valide", code="reform.invalid_output")
+        raise Unprocessable("the model did not produce a valid draft", code="reform.invalid_output")
 
     cites = [{"chunk_id": r.chunk_id, "document_version_id": getattr(hits.get(r.chunk_id), "document_version_id", None),
               "doc_code": getattr(hits.get(r.chunk_id), "doc_code", None), "article": r.article, "quote": r.quote,

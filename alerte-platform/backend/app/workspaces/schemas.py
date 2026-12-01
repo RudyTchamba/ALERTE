@@ -33,7 +33,7 @@ class WorkspaceOut(ORM):
 
 class WorkspaceCreated(BaseModel):
     workspace: WorkspaceOut
-    owner_token: str = Field(description="Montré UNE seule fois ; seul son hash est conservé")
+    owner_token: str = Field(description="Shown ONCE only; only its hash is kept")
 
 
 class TokenCreate(BaseModel):
@@ -56,7 +56,7 @@ class TokenOut(ORM):
 
 
 class TokenCreated(BaseModel):
-    token: str = Field(description="Montré UNE seule fois")
+    token: str = Field(description="Shown ONCE only")
     info: TokenOut
 
 

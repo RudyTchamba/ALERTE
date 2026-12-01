@@ -34,12 +34,12 @@ ALL_STEPS = ("process", "embed", "index", "check")
 def resolve_scope(session: Session, ws: str, *, country: str | None = None, kb_id: str | None = None) -> KnowledgeBase:
     """Une base, ou une erreur claire. Aucun périmètre ⇒ refus (jamais « toutes les bases »)."""
     if not country and not kb_id:
-        raise S.SourceError("un périmètre explicite est obligatoire : indiquez un pays (--country CM) ou une base (--kb-id <ID>) ; "
-                            "aucune construction globale n'est lancée", "build.scope_required")
+        raise S.SourceError("an explicit scope is required: give a country (--country CM) or a knowledge base (--kb-id <ID>); "
+                            "no global build is run", "build.scope_required")
     if kb_id:
         kb = session.get(KnowledgeBase, kb_id)
         if kb is None or kb.workspace_id != ws:
-            raise NotFound("base de connaissances introuvable", code="kb.not_found")
+            raise NotFound("knowledge base not found", code="kb.not_found")
         return kb
     code = (country or "").strip()
     from ...workspaces.models import Country
@@ -47,11 +47,11 @@ def resolve_scope(session: Session, ws: str, *, country: str | None = None, kb_i
     iso = {c.id: (c.iso2 or "").upper() for c in session.scalars(select(Country).where(Country.workspace_id == ws))}
     hits = [k for k in cands if k.code.upper() == code.upper() or (k.country_id and iso.get(k.country_id) == code.upper())]
     if not hits:
-        raise NotFound(f"aucune base pour le périmètre {code!r} (codes disponibles : {', '.join(sorted(k.code for k in cands)) or 'aucun'})",
+        raise NotFound(f"no knowledge base for scope {code!r} (available codes: {', '.join(sorted(k.code for k in cands)) or 'none'})",
                        code="build.scope_unknown")
     if len(hits) > 1:
-        raise S.SourceError(f"périmètre ambigu : {code!r} correspond à plusieurs bases ({', '.join(k.code for k in hits)}) ; "
-                            "utilisez --kb-id", "build.scope_ambiguous")
+        raise S.SourceError(f"ambiguous scope: {code!r} matches several knowledge bases ({', '.join(k.code for k in hits)}); "
+                            "use --kb-id", "build.scope_ambiguous")
     return hits[0]
 
 
@@ -106,9 +106,9 @@ def check_coherence(rt: Any, session: Session, kb: KnowledgeBase, *, verify_file
     usable = [v for v in vers if v.processing_state in ("ready", "needs_review")]
     nochunk = [v.original_name for v in usable
                if not session.scalar(select(func.count()).select_from(Chunk).where(Chunk.document_version_id == v.id))]
-    add("documents_have_chunks", not nochunk, "tous les documents prêts ont des chunks" if not nochunk else f"sans chunk : {nochunk[:5]}")
+    add("documents_have_chunks", not nochunk, "all ready documents have chunks" if not nochunk else f"without chunks: {nochunk[:5]}")
     stuck = [v.original_name for v in vers if v.processing_state in IN_FLIGHT_STATES]
-    add("no_stuck_processing", not stuck, "aucun document bloqué en cours de traitement" if not stuck else f"en cours/bloqués : {stuck[:5]}")
+    add("no_stuck_processing", not stuck, "no document stuck in processing" if not stuck else f"in progress/stuck: {stuck[:5]}")
     st = kb_status(rt, session, kb)
     add("lexical_index_complete", st["lexical_index"]["complete"], f"FTS {st['lexical_index']['rows']}/{st['chunks']} chunks")
     ek = kb.embedder_key
@@ -116,10 +116,10 @@ def check_coherence(rt: Any, session: Session, kb: KnowledgeBase, *, verify_file
         other = session.scalar(select(func.count()).select_from(ChunkEmbedding).join(Chunk, Chunk.id == ChunkEmbedding.chunk_id)
                                .where(Chunk.kb_id == kb.id, ChunkEmbedding.embedder_key != ek)) or 0
         add("embeddings_single_model", other == 0 or kb.embedder_fingerprint is not None,
-            "un seul modèle d'embedding actif" if other == 0 else f"{other} vecteur(s) d'un ancien modèle conservé(s) (reembed en cours)")
-        add("embeddings_complete", st["embeddings"]["complete"], f"vecteurs {st['embeddings']['embedded']}/{st['chunks']} ({ek})")
+            "a single active embedding model" if other == 0 else f"{other} vector(s) of an older model kept (reembed in progress)")
+        add("embeddings_complete", st["embeddings"]["complete"], f"vectors {st['embeddings']['embedded']}/{st['chunks']} ({ek})")
     else:
-        add("embeddings_complete", False, "aucun embedding calculé : recherche lexicale seule (dégradée)")
+        add("embeddings_complete", False, "no embedding computed: lexical search only (degraded)")
     if verify_files:
         bad = []
         for v in vers:
@@ -128,13 +128,13 @@ def check_coherence(rt: Any, session: Session, kb: KnowledgeBase, *, verify_file
             try:
                 p = PL.original_path(rt, v)
             except Exception:  # noqa: BLE001
-                bad.append(f"{v.original_name} (chemin invalide)")
+                bad.append(f"{v.original_name} (invalid path)")
                 continue
             if not p.is_file():
-                bad.append(f"{v.original_name} (fichier absent)")
+                bad.append(f"{v.original_name} (file missing)")
             elif S.sha256_file(p) != v.blob_sha256:
-                bad.append(f"{v.original_name} (SHA-256 différent)")
-        add("source_files_intact", not bad, "fichiers sources présents et intègres" if not bad else f"à vérifier : {bad[:5]}")
+                bad.append(f"{v.original_name} (SHA-256 mismatch)")
+        add("source_files_intact", not bad, "source files present and intact" if not bad else f"to check: {bad[:5]}")
     return {"kb_id": kb.id, "ok": all(c["ok"] for c in checks), "checks": checks, "status": st}
 
 
@@ -149,7 +149,7 @@ def build_kb(rt: Any, job: Any, kb_id: str, *, steps: tuple[str, ...] = DEFAULT_
     from ..kbops import embed_kb, publish_kb, reindex_kb
     unknown = set(steps) - set(ALL_STEPS)
     if unknown:
-        raise S.SourceError(f"étape inconnue : {sorted(unknown)} (valides : {', '.join(ALL_STEPS)})", "build.bad_step")
+        raise S.SourceError(f"unknown step: {sorted(unknown)} (valid: {', '.join(ALL_STEPS)})", "build.bad_step")
     report: dict[str, Any] = {"kb_id": kb_id, "steps": list(steps), "documents": [], "started_at": utcnow().isoformat(timespec="seconds")}
 
     def prog(p: float, msg: str) -> None:
@@ -160,10 +160,10 @@ def build_kb(rt: Any, job: Any, kb_id: str, *, steps: tuple[str, ...] = DEFAULT_
         with rt.factory() as s:
             todo = [(v.id, v.original_name) for v in PL.pending_versions(s, kb_id)]
         for i, (vid, name) in enumerate(todo):
-            prog(0.05 + 0.5 * i / max(1, len(todo)), f"traitement {i + 1}/{len(todo)} : {name}")
+            prog(0.05 + 0.5 * i / max(1, len(todo)), f"processing {i + 1}/{len(todo)}: {name}")
             try:
                 with rt.factory() as s:
-                    PL.set_state(s, vid, "queued", "traitement lancé par la construction de la base")
+                    PL.set_state(s, vid, "queued", "processing started by the knowledge base build")
                     s.commit()
                 r = ingest_version(rt, None, vid, embed=False)
                 report["documents"].append({"version_id": vid, "name": name, "status": r["status"], "chunks": r["chunks"]})
@@ -171,17 +171,17 @@ def build_kb(rt: Any, job: Any, kb_id: str, *, steps: tuple[str, ...] = DEFAULT_
                 with rt.factory() as s:
                     v = s.get(DocumentVersion, vid)
                     if v is not None and v.processing_state != "failed":
-                        PL.set_state(s, vid, "failed", f"échec : {str(exc)[:300]}", error=str(exc)[:500])
+                        PL.set_state(s, vid, "failed", f"failure: {str(exc)[:300]}", error=str(exc)[:500])
                         s.commit()
                 report["documents"].append({"version_id": vid, "name": name, "status": "failed", "error": str(exc)[:300]})
     if "embed" in steps:
-        prog(0.6, "embeddings manquants")
+        prog(0.6, "missing embeddings")
         try:
             report["embedding"] = embed_kb(rt, None, kb_id, reembed=reembed)
         except Exception as exc:  # noqa: BLE001
             report["embedding_error"] = str(exc)[:300]
     if "index" in steps:
-        prog(0.8, "index lexical")
+        prog(0.8, "lexical index")
         report["index"] = reindex_kb(rt, None, kb_id)
     with rt.factory() as s:
         kb = s.get(KnowledgeBase, kb_id)
@@ -198,15 +198,15 @@ def build_kb(rt: Any, job: Any, kb_id: str, *, steps: tuple[str, ...] = DEFAULT_
                 report["published"] = None
                 why = []
                 if failed:
-                    why.append("des documents sont en échec")
+                    why.append("some documents have failed")
                 if not vec_ok:
-                    why.append(f"vectorisation incomplète ({st['embedded']}/{st['chunks']})")
+                    why.append(f"vectorization incomplete ({st['embedded']}/{st['chunks']})")
                 if not report["check"]["ok"] and not why:
-                    why.append("la cohérence n'est pas validée")
-                report["publish_refused"] = " ; ".join(why) + " : version précédente conservée"
+                    why.append("consistency is not validated")
+                report["publish_refused"] = "; ".join(why) + ": previous version kept"
             else:
-                kv = publish_kb(s, kb.workspace_id, kb_id, note or "construction")
+                kv = publish_kb(s, kb.workspace_id, kb_id, note or "build")
                 s.commit()
                 report["published"] = {"version_no": kv.version_no, "manifest_sha256": kv.manifest_sha256}
-    prog(1.0, f"construction terminée ({report['result']})")
+    prog(1.0, f"build finished ({report['result']})")
     return report

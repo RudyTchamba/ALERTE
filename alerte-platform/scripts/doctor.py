@@ -60,16 +60,16 @@ def hint(linux: str, mac: str, win: str) -> str:
 def check_python() -> None:
     v = sys.version_info
     if v < (3, 11):
-        add("BLOQUANT", f"Python {v.major}.{v.minor} trop ancien", "Python 3.11+ requis (3.12 recommandé).")
+        add("BLOCKING", f"Python {v.major}.{v.minor} is too old", "Python 3.11+ required (3.12 recommended).")
     else:
         add("OK", f"Python {v.major}.{v.minor}.{v.micro}")
     vp = venv_python()
     if vp.exists():
         code, out = run([str(vp), "-c", "import fastapi, sqlalchemy, chromadb; print('ok')"])
-        add("OK" if code == 0 else "BLOQUANT", "Environnement virtuel backend/.venv" + ("" if code == 0 else " incomplet"),
-            "" if code == 0 else "Relancer : python scripts/setup.py")
+        add("OK" if code == 0 else "BLOCKING", "Backend virtual environment backend/.venv" + ("" if code == 0 else " incomplete"),
+            "" if code == 0 else "Rerun: python scripts/setup.py")
     else:
-        add("BLOQUANT", "Environnement virtuel absent (backend/.venv)", "Créer : python scripts/setup.py")
+        add("BLOCKING", "Virtual environment missing (backend/.venv)", "Create it: python scripts/setup.py")
 
 
 def check_node() -> None:
@@ -78,45 +78,45 @@ def check_node() -> None:
         nvm_dir = Path(os.environ.get("NVM_DIR", Path.home() / ".nvm")) / "versions" / "node"
         found = sorted(nvm_dir.glob("v*")) if nvm_dir.is_dir() else []
         if found:
-            add("AVERTISSEMENT", "Node.js installé via nvm mais non activé dans ce shell",
-                f"versions trouvées : {', '.join(p.name for p in found)}. Activez-la : `nvm use` (dans frontend/, lit .nvmrc).")
+            add("WARNING", "Node.js installed via nvm but not activated in this shell",
+                f"versions found: {', '.join(p.name for p in found)}. Activate it: `nvm use` (in frontend/, reads .nvmrc).")
         else:
-            add("AVERTISSEMENT", "Node.js/npm introuvables dans le PATH",
-                "Installez/activez Node 22 avec nvm : `nvm install && nvm use` (le fichier .nvmrc fixe la version). "
-                + hint("", "", "Windows : nvm-windows ou fnm."))
+            add("WARNING", "Node.js/npm not found in PATH",
+                "Install/activate Node 22 with nvm: `nvm install && nvm use` (the .nvmrc file pins the version). "
+                + hint("", "", "Windows: nvm-windows or fnm."))
         return
     code, out = run([node, "--version"])
     ver = out.lstrip("v").split(".")
     ok = code == 0 and ((int(ver[0]) == 22 and int(ver[1]) >= 12) or int(ver[0]) >= 23 or (int(ver[0]) == 20 and int(ver[1]) >= 19))
-    add("OK" if ok else "BLOQUANT", f"Node {out}", "" if ok else "Vite 8 exige Node ≥ 20.19 ou ≥ 22.12 : `nvm use`.")
+    add("OK" if ok else "BLOCKING", f"Node {out}", "" if ok else "Vite 8 requires Node ≥ 20.19 or ≥ 22.12: `nvm use`.")
     if (FRONTEND / "package.json").exists() and not (FRONTEND / "node_modules").exists():
-        add("AVERTISSEMENT", "Dépendances frontend non installées", "cd frontend && npm ci")
+        add("WARNING", "Frontend dependencies not installed", "cd frontend && npm ci")
 
 
 def check_tesseract() -> None:
     exe = shutil.which("tesseract")
     if not exe:
-        add("AVERTISSEMENT", "Tesseract OCR introuvable (OCR des PDF scannés désactivé)",
+        add("WARNING", "Tesseract OCR not found (OCR of scanned PDFs disabled)",
             hint("sudo apt install tesseract-ocr tesseract-ocr-fra tesseract-ocr-ara", "brew install tesseract tesseract-lang",
-                 "Installeur UB Mannheim, puis ajouter au PATH et définir TESSDATA_PREFIX"))
+                 "UB Mannheim installer, then add it to PATH and set TESSDATA_PREFIX"))
         return
     tess = os.environ.get("ALERTE_TESSDATA_DIR")
     if tess and not Path(tess).is_absolute():
         cands = [Path.cwd() / tess, BACKEND / tess, ROOT / tess, ROOT.parent / tess]
         found = next((c for c in cands if c.is_dir()), None)
-        add("AVERTISSEMENT", f"ALERTE_TESSDATA_DIR est un chemin RELATIF ({tess}) : il dépend du dossier de lancement",
-            (f"Il n'existe que depuis {'le dossier courant' if found == cands[0] else 'un autre dossier'} ({found}). " if found else "Introuvable depuis ce dossier. ")
-            + "Utilisez un chemin ABSOLU (le backend est lancé depuis backend/).")
+        add("WARNING", f"ALERTE_TESSDATA_DIR is a RELATIVE path ({tess}): it depends on the launch folder",
+            (f"It only exists from {'the current folder' if found == cands[0] else 'another folder'} ({found}). " if found else "Not found from this folder. ")
+            + "Use an ABSOLUTE path (the backend is launched from backend/).")
         tess = str(found) if found else tess
     cmd = [exe, "--list-langs"] + (["--tessdata-dir", tess] if tess else [])
     code, out = run(cmd)
     langs = {ln.strip() for ln in out.splitlines() if re.fullmatch(r"[A-Za-z_]{2,12}", ln.strip())} if code == 0 else set()
     missing = {"fra", "ara", "eng"} - langs
     if missing:
-        add("AVERTISSEMENT", f"Tesseract : langues manquantes {sorted(missing)}",
-            "Installer les paquets de langues ou définir ALERTE_TESSDATA_DIR vers un dossier tessdata (ara, fra, eng).")
+        add("WARNING", f"Tesseract: missing languages {sorted(missing)}",
+            "Install the language packs or point ALERTE_TESSDATA_DIR to a tessdata folder (ara, fra, eng).")
     else:
-        add("OK", "Tesseract disponible", f"langues : {sorted(langs)}" + (f" (tessdata : {tess})" if tess else ""))
+        add("OK", "Tesseract available", f"languages: {sorted(langs)}" + (f" (tessdata: {tess})" if tess else ""))
 
 
 def check_pdf() -> None:
@@ -127,9 +127,9 @@ def check_pdf() -> None:
     if code == 0:
         add("OK", f"WeasyPrint {out}")
     else:
-        add("AVERTISSEMENT", "WeasyPrint indisponible (bibliothèque Pango manquante ?)",
+        add("WARNING", "WeasyPrint unavailable (Pango library missing?)",
             hint("sudo apt install libpango-1.0-0 libpangoft2-1.0-0", "brew install pango",
-                 "Installer GTK/Pango via MSYS2 (voir docs/runbooks/install.md) — ou utiliser le rendu de repli"))
+                 "Install GTK/Pango via MSYS2 (see backend/README.md, section 2) — or use the fallback rendering"))
 
 
 def _served_models(url: str, key: str = "") -> tuple[bool, list[str], str]:
@@ -141,7 +141,7 @@ def _served_models(url: str, key: str = "") -> tuple[bool, list[str], str]:
             data = json.load(r)
         return True, [str(m.get("id")) for m in data.get("data", [])], ""
     except urllib.error.HTTPError as exc:
-        return exc.code < 500 and exc.code not in (401, 403), [], f"HTTP {exc.code}" + (" : clé d'API manquante ou invalide ?" if exc.code in (401, 403) else "")
+        return exc.code < 500 and exc.code not in (401, 403), [], f"HTTP {exc.code}" + (": missing or invalid API key?" if exc.code in (401, 403) else "")
     except Exception as exc:  # noqa: BLE001
         return False, [], exc.__class__.__name__
 
@@ -149,31 +149,31 @@ def _served_models(url: str, key: str = "") -> tuple[bool, list[str], str]:
 def _check_one_model_server(label: str, url_var: str, model_var: str, key_var: str, needed_for: str) -> None:
     url, model = os.environ.get(url_var), os.environ.get(model_var)
     if not url:
-        add("AVERTISSEMENT", f"Serveur de {label} non configuré ({url_var})",
-            f"Requis pour {needed_for}. Exemple : {url_var}=http://localhost:11434/v1 (Ollama) — voir .env.example.")
+        add("WARNING", f"{label.capitalize()} server not configured ({url_var})",
+            f"Required for {needed_for}. Example: {url_var}=http://localhost:11434/v1 (Ollama) — see .env.example.")
         return
     if not model:
-        add("AVERTISSEMENT", f"Modèle de {label} non configuré ({model_var})", f"Requis pour {needed_for}. Nom EXACT du modèle servi (voir `ollama list`).")
+        add("WARNING", f"{label.capitalize()} model not configured ({model_var})", f"Required for {needed_for}. EXACT name of the served model (see `ollama list`).")
     up, served, err = _served_models(url, os.environ.get(key_var, ""))
     if not up:
-        add("AVERTISSEMENT", f"Serveur de {label} injoignable : {url}", f"{err}. Vérifiez l'adresse, le port, le pare-feu / tunnel SSH. Test : curl {url.rstrip('/')}/models")
+        add("WARNING", f"{label.capitalize()} server unreachable: {url}", f"{err}. Check the address, the port, the firewall / SSH tunnel. Test: curl {url.rstrip('/')}/models")
     elif model and served and model not in served and f"{model}:latest" not in served:  # Ollama : « bge-m3 » = « bge-m3:latest »
-        add("BLOQUANT" if label == "génération" else "AVERTISSEMENT", f"Serveur de {label} joignable, mais le modèle « {model} » n'y est pas servi",
-            f"Modèles servis : {', '.join(served) or '(aucun)'}. Corrigez {model_var} (nom exact, Ollama : « nom:tag ») ou installez le modèle.")
+        add("BLOCKING" if label == "generation" else "WARNING", f"{label.capitalize()} server reachable, but model '{model}' is not served there",
+            f"Served models: {', '.join(served) or '(none)'}. Fix {model_var} (exact name, Ollama: 'name:tag') or install the model.")
     else:
-        add("OK", f"Serveur de {label} : {url}", f"modèle « {model} » servi" if model and served else (err or "joignable"))
+        add("OK", f"{label.capitalize()} server: {url}", f"model '{model}' served" if model and served else (err or "reachable"))
 
 
 def check_model_servers() -> None:
     mode = os.environ.get("ALERTE_LLM_MODE", "openai_compat")
     if mode == "openai_compat":
-        _check_one_model_server("génération", "ALERTE_LLM_BASE_URL", "ALERTE_LLM_MODEL", "ALERTE_LLM_API_KEY", "un exercice « Modèle réel »")
+        _check_one_model_server("generation", "ALERTE_LLM_BASE_URL", "ALERTE_LLM_MODEL", "ALERTE_LLM_API_KEY", "a 'Real model' exercise")
     else:
-        add("INFO", f"ALERTE_LLM_MODE={mode} : exercices SANS IA ; aucun serveur de génération n'est vérifié")
+        add("INFO", f"ALERTE_LLM_MODE={mode}: NO AI exercises; no generation server is checked")
     _check_one_model_server("embeddings", "ALERTE_EMBED_BASE_URL", "ALERTE_EMBED_MODEL", "ALERTE_EMBED_API_KEY",
-                            "construire une base avec vecteurs et la recherche hybride")
+                            "building a base with vectors and hybrid search")
     cap = os.environ.get("ALERTE_MAX_LLM_CALLS", "199")
-    add("INFO", f"Plafond d'appels par défaut : {cap} (le budget de l'exercice, fixé dans le formulaire, prime)")
+    add("INFO", f"Default call cap: {cap} (the exercise budget, set in the form, takes precedence)")
 
 
 def check_data_dir() -> None:
@@ -184,14 +184,14 @@ def check_data_dir() -> None:
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         free = shutil.disk_usage(d).free // (1 << 30)
-        add("OK" if free >= 5 else "AVERTISSEMENT", f"Dossier de données {d} inscriptible, {free} Go libres")
+        add("OK" if free >= 5 else "WARNING", f"Data folder {d} writable, {free} GB free")
     except OSError as exc:
-        add("BLOQUANT", f"Dossier de données {d} non inscriptible", str(exc))
+        add("BLOCKING", f"Data folder {d} not writable", str(exc))
 
 
 def check_containers() -> None:
     eng = shutil.which("docker") or shutil.which("podman")
-    add("OK" if eng else "INFO", f"Docker/Podman : {'présent (' + Path(eng).name + ')' if eng else 'absent (optionnel)'}")
+    add("OK" if eng else "INFO", f"Docker/Podman: {'present (' + Path(eng).name + ')' if eng else 'absent (optional)'}")
 
 
 def main() -> int:
@@ -200,7 +200,7 @@ def main() -> int:
     ap.add_argument("--strict", action="store_true")
     args = ap.parse_args()
     load_dotenv()
-    add("INFO", f"Système : {OS} {platform.release()} — {platform.machine()}")
+    add("INFO", f"System: {OS} {platform.release()} — {platform.machine()}")
     check_python()
     if not args.backend_only:
         check_node()
@@ -209,11 +209,11 @@ def main() -> int:
     check_model_servers()
     check_data_dir()
     check_containers()
-    icons = {"OK": "✔", "INFO": "·", "AVERTISSEMENT": "!", "BLOQUANT": "✘"}
+    icons = {"OK": "✔", "INFO": "·", "WARNING": "!", "BLOCKING": "✘"}
     for level, title, detail in results:
         print(f"[{icons[level]}] {level:<13} {title}" + (f"\n      → {detail}" if detail else ""))
-    blockers = [r for r in results if r[0] == "BLOQUANT" or (args.strict and r[0] == "AVERTISSEMENT")]
-    print(f"\n{len(blockers)} point(s) bloquant(s).")
+    blockers = [r for r in results if r[0] == "BLOCKING" or (args.strict and r[0] == "WARNING")]
+    print(f"\n{len(blockers)} blocking issue(s).")
     return 1 if blockers else 0
 
 

@@ -42,12 +42,12 @@ def current_principal(request: Request, session: Session = Depends(get_session),
                       ctx: AppContext = Depends(get_ctx)) -> Principal:
     token = _bearer(request)
     if not token:
-        raise Unauthorized("jeton d'accès manquant", code="auth.missing_token")
+        raise Unauthorized("access token missing", code="auth.missing_token")
     if ctx.principal_resolver is None:  # pragma: no cover - configuration
-        raise RuntimeError("principal_resolver non enregistré")
+        raise RuntimeError("principal_resolver not registered")
     principal = ctx.principal_resolver(session, token)
     if principal is None:
-        raise Unauthorized("jeton invalide, expiré ou révoqué", code="auth.invalid_token")
+        raise Unauthorized("invalid, expired or revoked token", code="auth.invalid_token")
     return principal
 
 
@@ -55,11 +55,11 @@ def require_role(*roles: str) -> Callable[..., Principal]:
     """Dépendance FastAPI : `Depends(require_role("facilitator"))` ; `owner` est toujours autorisé."""
     for r in roles:
         if r not in ROLES:
-            raise ValueError(f"rôle inconnu : {r}")
+            raise ValueError(f"unknown role: {r}")
 
     def _dep(principal: Principal = Depends(current_principal)) -> Principal:
         if not principal.has_role(*roles):
-            raise Forbidden("rôle insuffisant", code="workspace.forbidden", details={"required": list(roles)})
+            raise Forbidden("insufficient role", code="workspace.forbidden", details={"required": list(roles)})
         return principal
 
     return _dep

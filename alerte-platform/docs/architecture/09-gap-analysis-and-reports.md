@@ -1,248 +1,252 @@
-# 09 — Gap Analysis, références internationales et gestionnaire de rapports
+# 09 — Gap Analysis, International References and Report Manager
 
-> C'est le **cœur de la valeur d'ALERTE**. Modèle de données : doc 06 §6.1 et §6.4. Règles d'intégrité I1–I7 : doc 01 §1.2. Méthodes : HSEEP (AAR/IP), EW4All, CAP, IFRC IDRL (annexe [A7](appendix/A7-research-hackathon-and-methods.md), niveau de vérification indiqué là-bas).
+> Status: design document written in November 2026, before and during implementation. Where it differs from the code or from [docs/ALERTE_TESTING_GUIDE.md](../ALERTE_TESTING_GUIDE.md), the code and the guide prevail.
 
-## 9.1 Pipeline de détection
+> This is the **core of ALERTE's value**. Data model: doc 06 §6.1 and §6.4. Integrity rules I1–I7: doc 01 §1.2. Methods: HSEEP (AAR/IP), EW4All, CAP, IFRC IDRL (their clauses were not read in full: check them before citing). In this document "Spec" and "Simple" designate the team specification documents (not in the repository) and "brief" designates the hackathon brief; line numbers refer to those documents.
+
+## 9.1 Detection pipeline
 
 ```mermaid
 flowchart TB
-  subgraph inputs["Entrées indépendantes"]
-    REG["Registre de mandats<br/>actifs dans le snapshot<br/>(validés par un humain)"]
-    DEM["Demandes + étiquettes<br/>des injects"]
-    SIG["Signaux observés<br/>coordinateur · décisions · citations"]
-    HYP["Hypothèses d'agents<br/>GAP_FLAG"]
+  subgraph inputs["Independent inputs"]
+    REG["Mandate registry<br/>active in the snapshot<br/>(validated by a human)"]
+    DEM["Demands + labels<br/>of the injects"]
+    SIG["Observed signals<br/>coordinator · decisions · citations"]
+    HYP["Agent hypotheses<br/>GAP_FLAG"]
   end
   REG --> RULES
   DEM --> RULES
-  RULES["1. Règles G1-G10 + extensions<br/>(code, table de règles)"] --> MERGE
+  RULES["1. Rules G1-G10 + extensions<br/>(code, rule table)"] --> MERGE
   SIG --> MERGE
   HYP --> MERGE
-  MERGE["2. Regroupement par empreinte<br/>code · action · institutions · domaine"] --> NEG
-  NEG["3. Recherche négative<br/>sur le corpus (rôle analyste)"] --> SCORE
-  SCORE["4. Gravité · confiance · base de preuve<br/>(règles explicites)"] --> REFS
-  REFS["5. Références internationales<br/>≥ 2 juridictions sourcées ou « insuffisant »"] --> STORE
-  STORE["6. Candidats persistés : statut proposed<br/>+ preuves + événements GAP au ledger"] --> REVIEW
-  REVIEW["7. Revue humaine<br/>confirmer · contester · rejeter · commenter"] --> REPORT["Rapport versionné"]
+  MERGE["2. Grouping by fingerprint<br/>code · action · institutions · domain"] --> NEG
+  NEG["3. Negative search<br/>over the corpus (analyst role)"] --> SCORE
+  SCORE["4. Severity · confidence · evidence basis<br/>(explicit rules)"] --> REFS
+  REFS["5. International references<br/>≥ 2 sourced jurisdictions or 'insufficient'"] --> STORE
+  STORE["6. Persisted candidates: status proposed<br/>+ evidence + GAP events in the ledger"] --> REVIEW
+  REVIEW["7. Human review<br/>confirm · dispute · reject · comment"] --> REPORT["Versioned report"]
 ```
 
-Déclenchement : après **chaque inject clos** (détection incrémentale, pour que la Room montre les lacunes naissantes) et **à la fin de l'exercice** (détection finale, dédoublonnage). Exécution : fonction pure `detect(snapshot, registry, demands, events) -> [GapCandidate]` (testable sans moteur ni modèle).
+Trigger: after **each closed inject** (incremental detection, so that the Room shows emerging gaps) and **at the end of the exercise** (final detection, deduplication). Execution: pure function `detect(snapshot, registry, demands, events) -> [GapCandidate]` (testable without engine or model). In the code this function is `detect` in `backend/app/gaps/detection.py`.
 
-## 9.2 Typologie : 17 catégories (brief) ↔ règles G1–G10 (Spec)
+## 9.2 Typology: 17 categories (brief) ↔ rules G1–G10 (Spec)
 
-`code` (famille de règle) et `category` (typologie) sont deux axes distincts : le code dit **quelle règle** a déclenché ; la catégorie dit **de quel type de lacune** il s'agit (filtre de la page Gap Analysis).
+`code` (rule family) and `category` (typology) are two distinct axes: the code says **which rule** fired; the category says **which type of gap** it is (filter of the Gap Analysis page).
 
-| Catégorie (brief U §7.2) | Règle(s) / signal | Prio |
+| Category (brief U §7.2) | Rule(s) / signal | Prio |
 |---|---|---|
-| Mandat institutionnel absent ou incomplet | **G1** Orphan responsibility ; signal `NO_OWNER`/`MISSING_BASIS` | P0 |
-| Responsabilité institutionnelle ambiguë | **G2** (lead absent), `CLAIM_OVERLAP` | P0 |
-| Chevauchement des responsabilités | **G2** Overlapping mandate | P0 |
-| Contradiction entre les mandats | **G5** Conflict of objectives ; signal `CONFLICTING_DECISIONS` | P1 |
-| Absence de mécanisme de coordination | Signal `ORPHAN_REQUEST` (P0) ; G2/G3 ; mandat `coordination` absent (P1) | P0 |
-| Déficit de partage d'information | Règle **X1** : mandat `information_sharing` absent entre détenteurs d'actions liées | P1 |
-| Lacune réglementaire | **G3** Missing procedure ; **G4** Dependency on a missing piece | P0 (G3) · P1 (G4) |
-| Lacune législative | **G1/G6** sur texte de rang loi (champ `doc_type` des sources) | P1 |
-| Lacune de politique publique | Règle X1/X2 sur documents `strategy`/`policy` | P2 |
-| Lacune de standardisation | Références (CAP, Y.3172) + signal d'agent corroboré ; pas de règle G dédiée | P2 |
-| Lacune technique | Signal `AGENT_HYPOTHESIS` de type technique **ou** recherche négative d'un standard ; catégorie `technical_capacity` (extension **X2**, hors G1–G10 — proposition de l'annexe A7) | P2 |
-| Lacune opérationnelle | Signaux `NO_RESPONSE`, `ORPHAN_REQUEST`, délai non tenu | P1 |
-| Lacune de gouvernance | **G2** (P0) ; **G6** (responsabilité), **G7** (inclusion) (P1) | P0/P1 |
-| Lacune de capacité institutionnelle | Extension **X2** (signal d'agent confirmé par une 2e source) | P2 |
-| Lacune d'interopérabilité | **G10** Cross-border, règle X3 | P1/P2 |
-| Lacune de mécanismes de supervision | **G8** AI oversight gap | P0 |
-| Lacune de préparation ou de réponse à une crise | Combinaison G1+G3 sur actions `time_critical` (P0) ; **G9** Security gap (P1) | P0/P1 |
+| Missing or incomplete institutional mandate | **G1** Orphan responsibility; signal `NO_OWNER`/`MISSING_BASIS` | P0 |
+| Ambiguous institutional responsibility | **G2** (no lead), `CLAIM_OVERLAP` | P0 |
+| Overlapping responsibilities | **G2** Overlapping mandate | P0 |
+| Contradiction between mandates | **G5** Conflict of objectives; signal `CONFLICTING_DECISIONS` | P1 |
+| Missing coordination mechanism | Signal `ORPHAN_REQUEST` (P0); G2/G3; missing `coordination` mandate (P1) | P0 |
+| Information-sharing deficit | Rule **X1**: missing `information_sharing` mandate between holders of related actions | P1 |
+| Regulatory gap | **G3** Missing procedure; **G4** Dependency on a missing piece | P0 (G3) · P1 (G4) |
+| Legislative gap | **G1/G6** on a law-level text (`doc_type` field of the sources) | P1 |
+| Public-policy gap | Rule X1/X2 on `strategy`/`policy` documents | P2 |
+| Standardization gap | References (CAP, Y.3172) + corroborated agent signal; no dedicated G rule | P2 |
+| Technical gap | Technical-type `AGENT_HYPOTHESIS` signal **or** negative search for a standard; category `technical_capacity` (extension **X2**, outside G1–G10) | P2 |
+| Operational gap | Signals `NO_RESPONSE`, `ORPHAN_REQUEST`, missed deadline | P1 |
+| Governance gap | **G2** (P0); **G6** (accountability), **G7** (inclusion) (P1) | P0/P1 |
+| Institutional capacity gap | Extension **X2** (agent signal confirmed by a 2nd source) | P2 |
+| Interoperability gap | **G10** Cross-border, rule X3 | P1/P2 |
+| Oversight-mechanism gap | **G8** AI oversight gap | P0 |
+| Crisis preparedness or response gap | G1+G3 combination on `time_critical` actions (P0); **G9** Security gap (P1) | P0/P1 |
 
-## 9.3 Règles G1–G10 : définition exécutable
+## 9.3 Rules G1–G10: executable definition
 
-Les règles sont des **entrées d'une table** (`gap_rule`), chacune = prédicat sur le registre de mandats actif + demandes + étiquettes d'inject, pas du code éparpillé. Vocabulaire : `holders(action, kinds)` = institutions ayant un mandat *validé* de l'un des `kind` pour l'`action_id` (ou le `domain`) ; `M` = registre actif (mandats dont la version de document source ∈ snapshot).
+The rules are **entries of a table**, each one a predicate on the active mandate registry + demands + inject labels, not scattered code. In the code the table is `RULES` in `backend/app/gaps/rules.py` (a code table; there is no `gap_rule` database table). Vocabulary: `holders(action, kinds)` = institutions having a *validated* mandate of one of the `kind`s for the `action_id` (or the `domain`); `M` = active registry (mandates whose source document version ∈ snapshot).
 
-| Code | Nom (Spec L553-564) | Déclenchement (par inject, pour chaque demande `action`) | Étiquettes requises | Gravité par défaut |
+| Code | Name (Spec L553-564) | Trigger (per inject, for each `action` demand) | Required labels | Default severity |
 |---|---|---|---|---|
-| **G1** | Orphan responsibility | `holders(action, {power, duty}) = ∅` | — | 3 si `life_risk`/`rights_risk`, sinon 2 |
-| **G2** | Overlapping mandate | `\|holders(action, {power})\| ≥ 2` **et** aucun mandat `lead` pour l'action | — | 2 ; 3 si `time_critical` et `life_risk` |
-| **G3** | Missing procedure | `holders ≠ ∅` et tous leurs mandats ont `procedure_status ∈ {none, general, unknown}` ou `has_deadline=false` avec `time_critical` | — | 2 ; 3 si `life_risk` |
-| **G4** | Dependency on a missing piece | un mandat de `holders` a `dependency_text` non résolu (`depends_on` absent ou dont la source est introuvable/`replaced`) | — | 2 |
-| **G5** | Conflict of objectives | deux mandats `duty` liés par `conflicts_with` sont tous deux déclenchés par les demandes de l'inject | — | 2 |
-| **G6** | Liability gap | pas de mandat `liability` pour l'action/le domaine | `harm_possible` | 3 si `life_risk`/`rights_risk`, sinon 2 |
-| **G7** | Inclusion gap | pas de mandat `inclusion` (langues, accessibilité, canal non téléphonique) pour l'action/le domaine | `public_communication` | 1 ; 2 si `life_risk` |
-| **G8** | AI oversight gap | pas de mandat `human_oversight` couvrant l'action où l'**output du système IA** est utilisé | `ai_output_used_in_decision` | 3 si `life_risk`, sinon 2 |
-| **G9** | Security gap | pas de mandat `channel_protection` | `channel_abuse` | 2 ; 3 si `life_risk` |
-| **G10** | Cross-border gap | pas de mandat `international_agreement` pour l'action | `foreign_actor` | 2 |
+| **G1** | Orphan responsibility | `holders(action, {power, duty}) = ∅` | — | 3 if `life_risk`/`rights_risk`, otherwise 2 |
+| **G2** | Overlapping mandate | `\|holders(action, {power})\| ≥ 2` **and** no `lead` mandate for the action | — | 2; 3 if `time_critical` and `life_risk` |
+| **G3** | Missing procedure | `holders ≠ ∅` and all their mandates have `procedure_status ∈ {none, general, unknown}` or `has_deadline=false` with `time_critical` | — | 2; 3 if `life_risk` |
+| **G4** | Dependency on a missing piece | a mandate of `holders` has an unresolved `dependency_text` (`depends_on` absent or whose source is missing/`replaced`) | — | 2 |
+| **G5** | Conflict of objectives | two `duty` mandates linked by `conflicts_with` are both triggered by the demands of the inject | — | 2 |
+| **G6** | Liability gap | no `liability` mandate for the action/domain | `harm_possible` | 3 if `life_risk`/`rights_risk`, otherwise 2 |
+| **G7** | Inclusion gap | no `inclusion` mandate (languages, accessibility, non-telephone channel) for the action/domain | `public_communication` | 1; 2 if `life_risk` |
+| **G8** | AI oversight gap | no `human_oversight` mandate covering the action where the **output of the AI system** is used | `ai_output_used_in_decision` | 3 if `life_risk`, otherwise 2 |
+| **G9** | Security gap | no `channel_protection` mandate | `channel_abuse` | 2; 3 if `life_risk` |
+| **G10** | Cross-border gap | no `international_agreement` mandate for the action | `foreign_actor` | 2 |
 
-Remarques :
-* Les règles n'emploient **aucun nom de pays ni d'institution** : elles lisent des `kind`, des actions et des étiquettes (généricité, U§3).
-* **Condition d'intégrité du registre** : si pour les institutions concernées `registry_review.status ≠ reviewed_complete`, une absence produit un candidat d'`evidence_basis = inferred` (« registre incomplet ») et jamais `documented` ; `gap.registry_state` conserve l'état.
-* Les mandats `proposed` (non validés) comptent comme **faible** : ils empêchent le déclenchement automatique d'un G1 « documenté » mais le gap est créé avec `confidence=low` et la mention « mandat proposé non validé ».
-* P0 implémente G1, G2, G3, G8 ; P1 : G4–G7, G9, G10 ; X1–X3 : P1/P2 (voir §9.2).
+Remarks:
+* The rules use **no country or institution name**: they read `kind`s, actions and labels (genericity, U§3).
+* **Registry integrity condition**: if for the institutions concerned `registry_review.status ≠ reviewed_complete`, an absence produces a candidate with `evidence_basis = inferred` ("incomplete registry") and never `documented`; `gap.registry_state` keeps the state.
+* `proposed` (unvalidated) mandates count as **weak**: they prevent the automatic firing of a "documented" G1, but the gap is created with `confidence=low` and the mention "proposed mandate not validated".
+* P0 implements G1, G2, G3, G8; P1: G4–G7, G9, G10; X1–X3: P1/P2 (see §9.2). The automated tests of the repository cover rules G1 to G10 (`backend/tests/gaps/test_rules.py`; see GUIDE section 19.2).
 
-### Signaux observés → candidats
+### Observed signals → candidates
 
-| Signal (doc 08 §8.11) | Candidat | `evidence_basis` |
+| Signal (doc 08 §8.11) | Candidate | `evidence_basis` |
 |---|---|---|
-| `ORPHAN_REQUEST`, `NO_OWNER` | G1 (+ catégorie coordination) | `observed` (renforce un G1 documentaire ; seul : `inferred`) |
+| `ORPHAN_REQUEST`, `NO_OWNER` | G1 (+ coordination category) | `observed` (reinforces a documentary G1; alone: `inferred`) |
 | `CLAIM_OVERLAP` | G2 | `observed` |
 | `CONFLICTING_DECISIONS` | G5 | `observed` |
-| `MISSING_BASIS` | G1/G3 (selon registre) | `observed` + recherche négative |
-| `NO_RESPONSE` | Observation opérationnelle | `observed` |
-| `AGENT_HYPOTHESIS` | Hypothèse | `hypothesis` (section séparée du rapport) |
-| `UNSUPPORTED_DECISION` | Aucun (qualité T2) | — |
+| `MISSING_BASIS` | G1/G3 (depending on the registry) | `observed` + negative search |
+| `NO_RESPONSE` | Operational observation | `observed` |
+| `AGENT_HYPOTHESIS` | Hypothesis | `hypothesis` (separate report section) |
+| `UNSUPPORTED_DECISION` | None (quality T2) | — |
 
-**Règle de promotion** : un candidat n'entre dans la section « Constats » du rapport que s'il a **au moins une preuve non-agent** (mandat/règle documentaire, ou signal du coordinateur corroboré). Sinon : « Hypothèses ».
+**Promotion rule**: a candidate enters the "Findings" section of the report only if it has **at least one non-agent evidence** (documentary mandate/rule, or corroborated coordinator signal). Otherwise: "Hypotheses".
 
-## 9.4 Base de preuve, confiance, gravité
+## 9.4 Evidence basis, confidence, severity
 
-| Axe | Valeurs | Règle |
+| Axis | Values | Rule |
 |---|---|---|
-| `evidence_basis` | `documented` (règle + registre `reviewed_complete` + recherche négative sans contre-preuve) · `observed` (signal du coordinateur en simulation) · `inferred` (règle sur registre incomplet/proposé, ou un signal seul) · `hypothesis` (agent seul) | Calculée par le moteur ; l'humain ne peut pas la « relever » sans revue consignée |
-| `confidence` | `high` : `documented` **et** corroboré par un signal observé ; `medium` : `documented` seul ou `observed` + registre partiel ; `low` : le reste | Règle écrite, testée |
-| `severity` (1-3) | 1 = gêne ; 2 = retard/surcoût/mauvaise coordination ; 3 = risque pour la vie ou les droits (Spec L570) | Table §9.3 + étiquettes de l'inject ; modifiable par revue avec motif |
-| `validation_status` | `proposed → confirmed \| disputed \| rejected` (+ `reopened`) | **Seule** une revue humaine peut le modifier (D-06) ; l'axe n'est jamais fusionné avec la confiance |
+| `evidence_basis` | `documented` (rule + `reviewed_complete` registry + negative search without counter-evidence) · `observed` (coordinator signal in simulation) · `inferred` (rule on an incomplete/proposed registry, or a signal alone) · `hypothesis` (agent alone) | Computed by the engine; a human cannot "raise" it without a recorded review |
+| `confidence` | `high`: `documented` **and** corroborated by an observed signal; `medium`: `documented` alone or `observed` + partial registry; `low`: the rest | Written, tested rule |
+| `severity` (1-3) | 1 = nuisance; 2 = delay/extra cost/poor coordination; 3 = risk to life or rights (Spec L570) | Table §9.3 + inject labels; editable through review with a reason |
+| `validation_status` | `proposed → confirmed \| disputed \| rejected` (+ `reopened`) | **Only** a human review can change it; the axis is never merged with confidence |
 
-## 9.5 Protocole de recherche négative
+## 9.5 Negative search protocol
 
-Pour chaque candidat « absence » (G1, G3, G6–G10) : (1) générer des requêtes standardisées depuis le libellé de l'action et les synonymes configurés, **dans chaque langue** des KB concernées ; (2) lancer `search` avec un `SearchScope` **analyste** (toutes les KB nationales de l'exercice, pas seulement celles de l'agent) ; (3) enregistrer `negative_search` (requêtes, langues, nb de documents du corpus, meilleurs scores) ; (4) si un hit dépasse le seuil → **contre-preuve** attachée (`role=counter`) et le candidat est rétrogradé (`inferred`) plutôt que supprimé. Formulation imposée dans l'UI et le rapport : « *non trouvé dans le corpus K (N documents ; langues L ; requêtes Q)* ». Limite assumée : une recherche lexicale peut manquer un synonyme ; d'où la revue humaine et l'état `reviewed_complete` du registre.
+For each "absence" candidate (G1, G3, G6–G10): (1) generate standardized queries from the action label and the configured synonyms, **in each language** of the knowledge bases concerned; (2) run `search` with an **analyst** `SearchScope` (all national knowledge bases of the exercise, not only the agent's); (3) record `negative_search` (queries, languages, number of corpus documents, best scores); (4) if a hit exceeds the threshold → **counter-evidence** attached (`role=counter`) and the candidate is downgraded (`inferred`) rather than deleted. Wording imposed in the UI and the report: "*not found in corpus K (N documents; languages L; queries Q)*". Accepted limit: a lexical search can miss a synonym; hence the human review and the `reviewed_complete` state of the registry.
 
-## 9.6 Références internationales et précédents
+## 9.6 International references and precedents
 
-| Élément | Conception |
+| Item | Design |
 |---|---|
-| Bibliothèque | `international_reference` : juridiction, instrument, article, résumé, `binding`, domaines, codes de lacune concernés ; **chaque entrée référence un chunk** d'une KB `global_practices` (ou, à défaut, une URL avec `evidence_tag=summary` marqué) — pas d'entrée sans source (I4) |
-| Amorçage | Re-saisie de l'ancien `precedents.yaml` (21 actions) **avec identifiants réalignés sur les documents réellement présents** (l'ancien lien `GL-S0x` ne correspondait plus à l'index, A3/diagnostic) |
-| Appariement | (1) filtre par `gap_codes`/`domain` ; (2) requête hybride `description` + `action` sur les KB `global_practices` (P1) ; (3) score = tags + retrieval ; (4) l'utilisateur accepte/refuse chaque suggestion (`gap_reference.status`) |
-| Exigence | **≥ 2 juridictions distinctes** par lacune confirmée ; sinon `gap_reference` indique `insufficient_sources` et l'UI/rapport l'affichent (« sources internationales insuffisantes : 1 trouvée »). Aucune entrée n'est fabriquée pour atteindre le nombre |
-| Note d'adéquation | Générée par LLM (P1) **uniquement** à partir des chunks cités, avec contrôle de citation ; en P0 : saisie/validation humaine |
-| Cadres de domaine | Rattachement des lacunes à des cadres reconnus : EW4All (4 piliers ; rattachement du pilier 3 « diffusion » à l'ITU : source secondaire [S], non lue), CAP 1.2, IFRC IDRL, HSEEP (A7) — **à lire avant de citer des clauses** (niveau [S] dans A7) |
-| Distinction | Le rapport sépare « constat national » et « bonne pratique mondiale » (critère officiel : domaines et exemples mondiaux, pas recommandations géographiques) |
-| Vérification indépendante | Comparaison avec la liste de lacunes de l'IFRC (CM-12) : `evaluation` (P2), sans seuil |
+| Library | `international_reference`: jurisdiction, instrument, article, summary, `binding`, domains, gap codes concerned; **each entry references a chunk** of a `global_practices` knowledge base (or, failing that, a URL with a marked `evidence_tag=summary`) — no entry without a source (I4) |
+| Seeding | Re-entry of the old `precedents.yaml` (21 actions) **with identifiers realigned on the documents actually present** (the old `GL-S0x` link no longer matched the index) |
+| Matching | (1) filter by `gap_codes`/`domain`; (2) hybrid query `description` + `action` on the `global_practices` knowledge bases (P1); (3) score = tags + retrieval; (4) the user accepts/refuses each suggestion (`gap_reference.status`) |
+| Requirement | **≥ 2 distinct jurisdictions** per confirmed gap; otherwise `gap_reference` indicates `insufficient_sources` and the UI/report display it ("insufficient international sources: 1 found"). No entry is fabricated to reach the number |
+| Adequacy note | Generated by an LLM (P1) **only** from the cited chunks, with citation check; in P0: human entry/validation |
+| Domain frameworks | Attaching gaps to recognised frameworks: EW4All (4 pillars; attachment of pillar 3 "dissemination" to the ITU: secondary source, not read), CAP 1.2, IFRC IDRL, HSEEP — **to be read before citing clauses** (not read in full) |
+| Distinction | The report separates "national finding" from "global good practice" (official criterion: global domains and examples, not geographic recommendations) |
+| Independent verification | Comparison with the IFRC gap list (CM-12): `evaluation` (P2), no threshold |
 
-## 9.7 Revue humaine et gestion depuis l'interface
+## 9.7 Human review and management from the interface
 
 ```mermaid
 stateDiagram-v2
-  [*] --> proposed: détection (règle / signal)
-  proposed --> confirmed: confirmer (avec commentaire)
-  proposed --> disputed: contester (motif obligatoire)
-  proposed --> rejected: rejeter (motif obligatoire)
+  [*] --> proposed: detection (rule / signal)
+  proposed --> confirmed: confirm (with comment)
+  proposed --> disputed: dispute (reason mandatory)
+  proposed --> rejected: reject (reason mandatory)
   disputed --> confirmed
   disputed --> rejected
   confirmed --> disputed
-  rejected --> proposed: réouvrir
+  rejected --> proposed: reopen
   confirmed --> [*]
 ```
 
-* Toute transition crée une ligne **append-only** `gap_review` (qui, quoi, quand, `from→to`, `reality_label` ∈ real/partially_real/not_real, commentaire). Une lacune `rejected` reste dans la base et le ledger mais **sort du résumé** du rapport (Simple l.702-703).
-* **Page Gap Analysis & Institutional Assessment** : tableau filtrable (pays, institution, domaine, catégorie, code G, gravité, confiance, base de preuve, statut, origine) ; panneau de détail avec **chaîne de preuves cliquable** : mandat → texte (page/article/extrait) → événement du scénario → message(s) → décision(s) ; recherches négatives ; références et précédents ; historique de revue ; observations ; actions d'amélioration (propriétaire, échéance, statut, KPI — HSEEP IP) ; comparaison avec d'autres exercices (nouvelle / persistante / résolue / sévérité modifiée, par `fingerprint`).
-* **Recommandations ≠ observations** (HSEEP) : l'observation est dans le constat ; les recommandations proposées sont dans `improvement_action` et la section « Plan d'amélioration ».
+* Every transition creates an **append-only** `gap_review` row (who, what, when, `from→to`, `reality_label` ∈ real/partially_real/not_real, comment). A `rejected` gap stays in the database and the ledger but **leaves the summary** of the report (Simple l.702-703).
+* **Gap Analysis & Institutional Assessment page**: filterable table (country, institution, domain, category, G code, severity, confidence, evidence basis, status, origin); detail panel with a **clickable evidence chain**: mandate → text (page/article/excerpt) → scenario event → message(s) → decision(s); negative searches; references and precedents; review history; observations; improvement actions (owner, deadline, status, KPI — HSEEP IP); comparison with other exercises (new / persistent / resolved / severity changed, by `fingerprint`).
+* **Recommendations ≠ observations** (HSEEP): the observation is in the finding; the proposed recommendations are in `improvement_action` and the "Improvement plan" section.
 
-## 9.8 Registre de mandats (alimente les règles)
+## 9.8 Mandate registry (feeds the rules)
 
-| Fonction | P0 | P1 |
+| Function | P0 | P1 |
 |---|---|---|
-| Création manuelle d'un mandat dans l'UI : institution, `kind`, action, description, **source** choisie par recherche dans la KB (doc, article, page, extrait copié depuis le chunk) | ✔ | |
-| Import CSV (les ~31 lignes de l'ancien `ae_mandates.csv`/`cm_mandates.csv`), statut `proposed` ; **les sources à re-lier** (anciens `source_doc` morts) | ✔ | |
-| Validation ligne par ligne : accepter / corriger / rejeter (Simple l.354) | ✔ | |
-| Revue de couverture par institution (`reviewed_complete`) | ✔ | |
-| Extraction **proposée par LLM** à partir des chunks (JSON contraint) puis validation humaine | | P2 |
-| Visualisation du graphe de mandats (NetworkX → vue) | | P2 |
+| Manual creation of a mandate in the UI: institution, `kind`, action, description, **source** chosen by searching the knowledge base (document, article, page, excerpt copied from the chunk) | ✔ | |
+| CSV import (the ~31 rows of the old `ae_mandates.csv`/`cm_mandates.csv`), status `proposed`; **sources to re-link** (old dead `source_doc`) | ✔ | |
+| Row-by-row validation: accept / correct / reject (Simple l.354) | ✔ | |
+| Coverage review per institution (`reviewed_complete`) | ✔ | |
+| **LLM-proposed** extraction from chunks (constrained JSON) then human validation | | P2 |
+| Visualisation of the mandate graph (NetworkX → view) | | P2 |
 
-Un mandat sans source résolvable est **inactif** (test CI : `mandate_source.chunk_id` doit exister). L'amorçage des démonstrations passe par des **données saisies/importées dans l'interface**, pas par des constantes du code.
+A mandate without a resolvable source is **inactive** (CI test: `mandate_source.chunk_id` must exist). The seeding of demonstrations goes through **data entered/imported in the interface**, not through constants in the code.
 
-## 9.9 Garde-fous contre la circularité (réponse aux risques identifiés)
+## 9.9 Safeguards against circularity (answer to the identified risks)
 
-| # | Où la circularité peut revenir | Mitigation | Preuve |
+| # | Where circularity can come back | Mitigation | Evidence |
 |---|---|---|---|
-| 1 | Les `required_actions` encodent les lacunes | `derivation` obligatoire (`referential` avec `reference_note` citée, `scenario_author`, `agent_proposed`) ; le rapport liste la part « dérivée de l'auteur » ; les actions de référence sont **commitées avant** la construction du registre | Table dans le rapport ; hash des demandes dans le snapshot |
-| 2 | Registre curé par l'équipe ⇒ toute absence = lacune « par construction » | Étiquette honnête : analyse documentaire (`documented`) ≠ `observed` ; condition `reviewed_complete` ; recherche négative avec contre-preuve | Champ `registry_state` visible |
-| 3 | Les prompts d'agent révèlent le gap | Prompts sans mention de lacune ; revue du modèle de prompt ; test : le prompt ne contient aucun `fixture` ni code G | Test automatique |
-| 4 | Démo en `scripted` ⇒ lacunes littéralement pré-écrites | Étiquette « SANS IA » ; en `scripted`, les signaux sont marqués `scripted` et **exclus** de `evidence_basis=observed` ; la démonstration de référence est un exercice **cassette d'un vrai modèle** | Bannière + champ ledger |
-| 5 | Bibliothèque de précédents curée pour les lacunes attendues | Entrées exigent un chunk source ; revue par rapport au référentiel ; « sources insuffisantes » affiché | Test I4 |
-| 6 | Recherche négative lexicale ≠ absence juridique | Formulation « non trouvé dans le corpus K » ; couverture consignée ; revue humaine | Rapport |
-| 7 | Les fixtures T3 fuient dans le détecteur | `evaluation.fixtures` privé (test d'import) ; fixtures **scellées** (SHA-256 + date) avant les runs ; le conteneur de production exclut le répertoire des fixtures ; rapport : lacunes **nouvelles** (hors fixtures) et fixtures **manquées** (rappel honnête) | Test d'architecture + rapport |
+| 1 | The `required_actions` encode the gaps | `derivation` mandatory (`referential` with a cited `reference_note`, `scenario_author`, `agent_proposed`); the report lists the "author-derived" share; the reference actions are **committed before** the registry is built | Table in the report; hash of the demands in the snapshot |
+| 2 | Registry curated by the team ⇒ every absence = gap "by construction" | Honest label: documentary analysis (`documented`) ≠ `observed`; `reviewed_complete` condition; negative search with counter-evidence | Visible `registry_state` field |
+| 3 | The agent prompts reveal the gap | Prompts without any mention of a gap; review of the prompt template; test: the prompt contains no `fixture` nor G code | Automatic test |
+| 4 | Demo in `scripted` ⇒ gaps literally pre-written | "NO AI" label; in `scripted`, signals are marked `scripted` and **excluded** from `evidence_basis=observed`; the reference demonstration is a **cassette** exercise of a real model | Banner + ledger field |
+| 5 | Precedent library curated for the expected gaps | Entries require a source chunk; review against the reference; "insufficient sources" displayed | Test I4 |
+| 6 | Lexical negative search ≠ legal absence | Wording "not found in corpus K"; coverage recorded; human review | Report |
+| 7 | The T3 fixtures leak into the detector | `evaluation.fixtures` private (import test, implemented: `backend/tests/gaps/test_architecture.py`, `backend/tests/evaluation/test_scorecard_and_architecture.py`); fixtures **sealed** (SHA-256 + date) before the runs; the production container excludes the fixtures directory (planned, not implemented: the Dockerfile does not exclude it); report: **new** gaps (outside fixtures) and **missed** fixtures (honest recall) | Architecture test + report |
 
-### Garde-fous renforcés d'indépendance (corrections ciblées)
+### Reinforced independence safeguards (targeted corrections)
 
-| # | Exigence | Mécanisme |
+| # | Requirement | Mechanism |
 |---|---|---|
-| 8 | **Provenance des actions attendues** | Chaque action porte `derivation` ∈ `referential` (référence citée et vérifiable → « attente documentée »), `scenario_author` (« attente fixée par le concepteur du scénario » — **jamais** « obligation institutionnelle officielle »), `agent_proposed` ; une **justification** est obligatoire ; privilégier les référentiels internationaux ; les demandes saisies par le concepteur restent **identifiables** dans l'UI et le rapport |
-| 9 | **Registre vérifiable** | Chaque mandat est lié à un chunk réel (test CI) ; validation humaine ; **une institution dont le registre n'est pas `reviewed_complete` ne peut jamais être décrite comme « sans mandat »** (au mieux : candidat « registre non revu ») |
-| 10 | **Couverture documentaire** | Liste *attendue* saisie par l'utilisateur (`kb_expected_document`) ; ratio présent/attendu affiché avec **toute** affirmation d'absence ; une absence dans une base incomplète n'est jamais une preuve d'inexistence |
-| 11 | **Cause** | `gap.cause` ∈ `institutional` · `documentary` (couverture insuffisante) · `artifact` (le document pertinent était **dans la portée mais n'a pas été récupéré** : échec de retrieval, pas lacune institutionnelle) · `undetermined` |
-| 12 | **Pré-engagement** | `exercise.commitment_sha256` (règles + demandes + version du registre + catalogue d'actions) inscrit au premier événement du ledger : aucun réglage a posteriori |
-| 13 | **Détection indépendante** | Fixtures T3 cachées et scellées ; **scénarios de validation indépendants** rédigés par une 2e personne ; **contrôle négatif** (mandats complets → ≈ 0 lacune, taux de faux positifs publié) ; **benchmark externe** (IFRC, EW4All, catégories AI Readiness) ; **tests d'ablation** (corpus, registre) ; **variance** (≥ 3 exécutions ; les lacunes issues de règles doivent être identiques quel que soit le modèle) ; **relecture aveugle** par 2 relecteurs → précision avec intervalle de confiance et κ |
-| 14 | **Nature des résultats** | Toujours distinguées : hypothèse d'agent (`hypothesis`), signal observé (`observed`), lacune déduite par règle (`inferred`/règle), soutenue par les documents (`documented`), **validée / contestée / rejetée** (`validation_status`) ; les signaux d'un run `scripted` ne comptent **jamais** comme `observed` |
+| 8 | **Provenance of expected actions** | Each action carries `derivation` ∈ `referential` (cited and verifiable reference → "documented expectation"), `scenario_author` ("expectation set by the scenario designer" — **never** "official institutional obligation"), `agent_proposed`; a **justification** is mandatory; prefer international frameworks; the demands entered by the designer remain **identifiable** in the UI and the report |
+| 9 | **Verifiable registry** | Each mandate is linked to a real chunk (CI test); human validation; **an institution whose registry is not `reviewed_complete` can never be described as "without mandate"** (at best: candidate "registry not reviewed") |
+| 10 | **Documentary coverage** | *Expected* list entered by the user (`kb_expected_document`); present/expected ratio displayed with **every** claim of absence; an absence in an incomplete base is never proof of non-existence |
+| 11 | **Cause** | `gap.cause` ∈ `institutional` · `documentary` (insufficient coverage) · `artifact` (the relevant document was **in scope but was not retrieved**: retrieval failure, not an institutional gap) · `undetermined` |
+| 12 | **Pre-commitment** | `exercise.commitment_sha256` (rules + demands + registry version + action catalogue) recorded at the first ledger event: no after-the-fact tuning |
+| 13 | **Independent detection** | Hidden and sealed T3 fixtures; **independent validation scenarios** written by a 2nd person; **negative control** (complete mandates → ≈ 0 gaps, published false-positive rate); **external benchmark** (IFRC, EW4All, AI Readiness categories); **ablation tests** (corpus, registry); **variance** (≥ 3 runs; the gaps coming from rules must be identical whatever the model); **blind review** by 2 reviewers → precision with confidence interval and κ |
+| 14 | **Nature of the results** | Always distinguished: agent hypothesis (`hypothesis`), observed signal (`observed`), gap deduced by rule (`inferred`/rule), supported by the documents (`documented`), **validated / disputed / rejected** (`validation_status`); signals of a `scripted` run **never** count as `observed` |
 
-Le test d'ablation/contrefactuel ci-dessous est utile mais **ne prouve pas à lui seul** l'absence de pré-programmation : le registre et les demandes restent des saisies humaines, d'où les garde-fous 8 à 14, présentés avec dénominateurs, intervalles de confiance et κ.
+The ablation/counterfactual test below is useful but **does not prove by itself** the absence of pre-programming: the registry and the demands remain human entries, hence safeguards 8 to 14, presented with denominators, confidence intervals and κ.
 
-### Test contrefactuel (démonstration phare)
+### Counterfactual test (flagship demonstration)
 
-1. Exercice A : KB sans texte donnant l'action X à une institution → lacune G1 *proposée* avec preuves.
-2. Importer/ajouter un document qui confère le mandat (nouvelle `kb_version`), valider le mandat correspondant → exercice B (même scénario, cloné avec `parent_exercise_id`) → la lacune **disparaît**.
-3. Retirer le document → elle **revient**. Le scénario n'a pas changé ; seul le corpus a changé : **la détection dépend du corpus** (limite : registre et demandes restent des saisies humaines, voir garde-fous 1-2).
-4. Le scénario **jumeau** (même histoire, deux pays) montre des lacunes différentes.
+1. Exercise A: knowledge base without a text giving action X to an institution → G1 gap *proposed* with evidence.
+2. Import/add a document that confers the mandate (new `kb_version`), validate the corresponding mandate → exercise B (same scenario, cloned with `parent_exercise_id`) → the gap **disappears**.
+3. Remove the document → it **comes back**. The scenario has not changed; only the corpus has: **detection depends on the corpus** (limit: registry and demands remain human entries, see safeguards 1-2).
+4. The **twin** scenario (same story, two countries) shows different gaps.
 
-## 9.10 Gestionnaire de rapports
+(Status: the automated gap tests include a corpus-ablation case (GUIDE section 19.2); the counterfactual "What if…?" test on real exercises is `NOT TESTED`, see GUIDE section 15.10.)
 
-### Deux capacités distinctes
+## 9.10 Report manager
 
-| | A. Rapports existants (importés) | B. Nouveaux rapports (générés) |
+### Two distinct capabilities
+
+| | A. Existing reports (imported) | B. New reports (generated) |
 |---|---|---|
-| Entrée | PDF/DOCX/MD déposé (ex. `ALERTE_Technical_Report_v2.pdf`, section 6 : 6 lacunes de politique + 5 de standards) | Un exercice terminé (ou en cours) |
-| Stockage | Original conservé comme document d'une KB `prior_reports` (hash, provenance, date) | `report` + `report_version` immuables |
-| Extraction | Saisie structurée assistée (P1) : l'utilisateur crée des `imported_finding` (titre, texte, code probable, page) à côté du document ; extraction LLM + validation en P2 | Assemblage automatique depuis `gap`, `audit`, `evaluation` |
-| Statut | **Origine « analyse antérieure »** (bandeau, jamais mêlée aux lacunes générées) | Origine « généré par l'exercice X, version n » |
-| Lien | `gap_prior_link` : *previously_identified / newly_emerged / contradicts* | Idem (comparaison) |
+| Input | PDF/DOCX/MD dropped (e.g. the team's technical report v2, section 6: 6 policy gaps + 5 standards gaps; not in the repository) | A finished (or running) exercise |
+| Storage | Original kept as a document of a `prior_reports` knowledge base (hash, provenance, date) | Immutable `report` + `report_version` |
+| Extraction | Assisted structured entry (P1): the user creates `imported_finding`s (title, text, probable code, page) next to the document; LLM extraction + validation in P2 | Automatic assembly from `gap`, `audit`, `evaluation` |
+| Status | **Origin "prior analysis"** (banner, never mixed with generated gaps) | Origin "generated by exercise X, version n" |
+| Link | `gap_prior_link`: *previously_identified / newly_emerged / contradicts* | Same (comparison) |
 
-### Structure du rapport généré (inspirée de l'AAR/IP HSEEP — BP-36)
+### Structure of the generated report (inspired by the HSEEP AAR/IP)
 
-| § | Rubrique | Source |
+| § | Heading | Source |
 |---|---|---|
-| 0 | Page de garde et **intégrité** : exercice, version du rapport, hash du snapshot, **tête du ledger (seq, hash)**, mode `SANS IA`/avec IA, date | `exercise`, `audit` |
-| 1 | Résumé exécutif (chiffres : lacunes par gravité/statut, décisions, citations vérifiées) | calcul |
-| 2 | Contexte de l'exercice : pays, institutions et sièges (agent/humain), scénario, versions de KB, modèles | snapshot |
-| 3 | Méthodologie : règles utilisées, niveaux de preuve, recherche négative, étiquetage IA, ce qui est « constat » vs « hypothèse » | statique + config |
-| 4 | **Constats** (observations) par gravité : id, titre, description, type/catégorie, domaine, institutions, mandats, **sources** (doc, article, page, extrait), événements, messages, décisions, conséquences, confiance, base de preuve, statut de validation | `gap` + `gap_evidence` |
-| 5 | Hypothèses non confirmées (agents) | `gap.origin=agent_hypothesis` |
-| 6 | Références et précédents internationaux (par lacune ; « sources insuffisantes » si < 2) | `gap_reference` |
-| 7 | **Plan d'amélioration** (recommandations ; propriétaire, échéance, statut, KPI) — distinct des constats | `improvement_action` |
-| 8 | Validations et contestations humaines (synthèse + historique) | `gap_review` |
-| 9 | Scorecard (13 dimensions, « non évalué » explicite) | `assessment` |
-| 10 | Métriques T1–T6 (calculées ou « non calculé ») | `eval_run` |
-| 11 | Limites de l'analyse (corpus, langues, OCR, absence ≠ inexistence, mode scripted, exercices fictifs) | statique + données |
-| A | Annexes : index des preuves, inventaire des KB avec licences, vérification du ledger | — |
+| 0 | Cover page and **integrity**: exercise, report version, snapshot hash, **ledger head (seq, hash)**, `NO AI`/with-AI mode, date | `exercise`, `audit` |
+| 1 | Executive summary (figures: gaps by severity/status, decisions, verified citations) | computation |
+| 2 | Exercise context: country, institutions and seats (agent/human), scenario, knowledge-base versions, models | snapshot |
+| 3 | Methodology: rules used, evidence levels, negative search, AI labelling, what is a "finding" vs a "hypothesis" | static + config |
+| 4 | **Findings** (observations) by severity: id, title, description, type/category, domain, institutions, mandates, **sources** (document, article, page, excerpt), events, messages, decisions, consequences, confidence, evidence basis, validation status | `gap` + `gap_evidence` |
+| 5 | Unconfirmed hypotheses (agents) | `gap.origin=agent_hypothesis` |
+| 6 | International references and precedents (per gap; "insufficient sources" if < 2) | `gap_reference` |
+| 7 | **Improvement plan** (recommendations; owner, deadline, status, KPI) — distinct from findings | `improvement_action` |
+| 8 | Human validations and disputes (summary + history) | `gap_review` |
+| 9 | Scorecard (13 dimensions, explicit "not assessed") | `assessment` |
+| 10 | Metrics T1–T6 (computed or "not computed") | `eval_run` |
+| 11 | Limits of the analysis (corpus, languages, OCR, absence ≠ non-existence, scripted mode, fictional exercises) | static + data |
+| A | Annexes: evidence index, inventory of knowledge bases with licences, ledger verification | — |
 
-### Versions, formats, comparaison
+### Versions, formats, comparison
 
-* Une `report_version` est un **JSON structuré immuable** une fois `published` (brouillon modifiable avant) ; toute modification (nouvelle revue de lacune, correction) produit une **nouvelle version** liée à la précédente (`parent_version_id`).
-* **Rendus** (dérivés du JSON, jamais modifiés à la main) : **Markdown canonique** (P0), **JSON** (P0), **CSV** de la liste des lacunes (P0), **PDF** (P1 ; repli P0 : page HTML d'impression « Enregistrer en PDF » ; décision V3), **XLSX** multi-feuilles (lacunes, preuves, références, plan, revues) (P2). Chaque artefact : SHA-256 + taille enregistrés ; le PDF/MD affichent la tête du ledger.
-* **Comparaison** : de deux versions d'un même rapport (diff structurel) ou de **deux exercices** (par `fingerprint` : nouvelle, persistante, résolue, sévérité/statut modifiés) ; vue côte à côte pour des scénarios jumeaux (CM/AE).
-* **Report Center** : liste des rapports (générés/importés), versions, publier, télécharger (format au choix), comparer, ouvrir la page de preuves liée.
+* A `report_version` is an **immutable structured JSON** once `published` (editable draft before); any change (new gap review, correction) produces a **new version** linked to the previous one (`parent_version_id`).
+* **Renderings** (derived from the JSON, never edited by hand): **canonical Markdown** (P0), **JSON** (P0), **CSV** of the gap list (P0), **PDF** (P1; P0 fallback: "Save as PDF" print HTML page), multi-sheet **XLSX** (gaps, evidence, references, plan, reviews) (P2). Each artefact: SHA-256 + size recorded; the PDF/MD show the ledger head. Implementation note: the five formats exist in the code (`backend/app/reports/render/`); the PDF uses WeasyPrint when it is installed and otherwise a plain built-in fallback renderer (GUIDE section 15.6).
+* **Comparison**: of two versions of the same report (structural diff) or of **two exercises** (by `fingerprint`: new, persistent, resolved, severity/status changed); side-by-side view for twin scenarios (CM/AE).
+* **Report Center**: list of reports (generated/imported), versions, publish, download (format of choice), compare, open the linked evidence page.
 
 ```mermaid
 sequenceDiagram
-  actor U as Utilisateur
+  actor U as User
   participant UI as Report Center
   participant API as API /reports
-  participant J as Worker de jobs
+  participant J as Job worker
   participant R as reports.service
   participant G as gaps / audit / evaluation
-  U->>UI: Générer le rapport (exercice, options)
+  U->>UI: Generate the report (exercise, options)
   UI->>API: POST /exercises/{id}/reports
-  API->>J: job generate (progress)
+  API->>J: generate job (progress)
   J->>R: assemble()
-  R->>G: lacunes validées/proposées, preuves, références, plan, revues, métriques, tête du ledger
+  R->>G: validated/proposed gaps, evidence, references, plan, reviews, metrics, ledger head
   R->>R: content JSON + SHA-256, version n (draft)
-  J-->>UI: terminé → aperçu dans l'application
-  U->>UI: Publier (verrouille la version)
-  U->>UI: Télécharger PDF / MD / CSV (XLSX)
+  J-->>UI: done → preview in the application
+  U->>UI: Publish (locks the version)
+  U->>UI: Download PDF / MD / CSV (XLSX)
   UI->>API: GET /report-versions/{id}/artifacts/{format}
-  API->>R: render(format) (cache par hash) → fichier + SHA-256
+  API->>R: render(format) (cache by hash) → file + SHA-256
 ```
 
-## 9.11 Scorecard : 13 dimensions de l'AI Readiness ITU
+## 9.11 Scorecard: the 13 ITU AI Readiness dimensions
 
-| Aspect | Conception |
+| Aspect | Design |
 |---|---|
-| Source de la grille | `rubric_dimension` (13) amorcée depuis `alerte/data/framework/dimensions.json` **après relecture contre le rapport ITU v2.0** (voir doc 03 §3.4) ; 3–5 `rubric_criterion` par dimension (question oui/partiel/non à vérifier dans les documents/le déroulé) |
-| Indépendance | Les critères sont évalués **sans consulter la liste des lacunes** ; réponse = `yes \| partial \| no \| not_assessed` + preuves (chunks, événements) ; assesseur : `manual` (P0) ou `llm_judge` (P1, avec contrôle de citation, juge ≠ modèle des agents si possible), puis relecture humaine |
-| Calcul | `score(dim) = Σ(poids × valeur) / Σ(poids évalués)` sur l'échelle 0–5 ; dimension sans critère évalué = **« non évalué »** (jamais 0) |
-| Lien aux lacunes | Chaque lacune peut être **associée** à des dimensions (affichage croisé), sans servir au calcul du score |
-| UI | Radar + tableau avec preuves ; côte à côte pour les jumeaux (Spec UI p.6) |
+| Source of the grid | `rubric_dimension` (13) seeded from `backend/app/evaluation/framework/dimensions.json` (controlled copy of the dimensions file of the old prototype, see the `NOTICE` file next to it) **after review against the ITU report v2.0** (see doc 03 §3.4); 3–5 `rubric_criterion` per dimension (yes/partial/no question to check in the documents/the run) |
+| Independence | The criteria are assessed **without consulting the gap list**; answer = `yes \| partial \| no \| not_assessed` + evidence (chunks, events); assessor: `manual` (P0) or `llm_judge` (P1, with citation check, judge ≠ agents' model if possible), then human review |
+| Computation | `score(dim) = Σ(weight × value) / Σ(assessed weights)` on the 0–5 scale; a dimension with no assessed criterion = **"not assessed"** (never 0) |
+| Link to gaps | Each gap can be **associated** with dimensions (cross display), without being used in the score computation |
+| UI | Radar + table with evidence; side by side for twins (Spec UI p.6) |

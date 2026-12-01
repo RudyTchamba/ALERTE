@@ -38,7 +38,7 @@ def create_workspace(body: WorkspaceCreate, request: Request, session: Session =
         token = header[7:].strip() if header.lower().startswith("bearer ") else ""
         principal = service.resolve_principal(session, token) if token else None
         if principal is None or principal.role != "owner":
-            raise Forbidden("création d'espace non autorisée", code="workspace.bootstrap_disabled")
+            raise Forbidden("workspace creation not allowed", code="workspace.bootstrap_disabled")
     ws, plain = service.create_workspace(session, body.name, body.slug)
     return WorkspaceCreated(workspace=WorkspaceOut.model_validate(ws), owner_token=plain)
 

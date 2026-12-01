@@ -201,7 +201,7 @@ def test_ocr_unavailable_marks_page_for_review_never_silent(env, monkeypatch):
     v = _version(env, vid)
     assert v.status == "needs_review" and v.pages_to_review == [1]
     assert "Tesseract indisponible" in v.quality_report["review_reasons"]["1"]
-    assert any("500 caractères" in w for w in v.quality_report["warnings"])
+    assert any("500 useful characters" in w for w in v.quality_report["warnings"])
 
 
 def test_ocr_missing_language_flags_review(env):

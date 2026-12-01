@@ -26,7 +26,7 @@ Write = require_role("facilitator")
 def guard(ctx: AppContext, session: Session, p: Principal, exercise_id: str) -> None:
     g = ctx.services.get("exercise_guard")
     if g is None:
-        raise NotFound("exercice introuvable")
+        raise NotFound("exercise not found")
     g(session, p, exercise_id)
 
 
@@ -71,7 +71,7 @@ async def import_questions(kb_id: str, file: UploadFile = File(...), p: Principa
                            session: Session = Depends(get_session), ctx: AppContext = Depends(get_ctx)):
     data = await file.read()
     if len(data) > 2_000_000:
-        raise AppError("fichier trop volumineux", status_code=413, code="upload.too_large")
+        raise AppError("file too large", status_code=413, code="upload.too_large")
     return service.add_questions(ctx, session, p.workspace_id, kb_id, service.parse_questions_csv(data))
 
 
@@ -133,7 +133,7 @@ def assess_llm(exercise_id: str, p: Principal = Depends(Write), session: Session
     Les réponses saisies par un humain ne sont jamais écrasées ; les lacunes ne sont jamais lues (indépendance)."""
     guard(ctx, session, p, exercise_id)
     if ctx.services.get("agents") is None:
-        raise AppError("module agents indisponible", status_code=503, code="scorecard.llm_judge_unavailable")
+        raise AppError("agents module unavailable", status_code=503, code="scorecard.llm_judge_unavailable")
     ws = p.workspace_id
 
     def job(jc: Any) -> dict[str, Any]:

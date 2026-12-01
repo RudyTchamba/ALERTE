@@ -90,7 +90,7 @@ def test_every_operation_refuses_without_scope(home, capsys):
     setup_kbs(home, "CM", "AE")
     for cmd in (["build"], ["status"], ["process"], ["embed"], ["index"], ["check"], ["retry"], ["publish"], ["sources-list"]):
         assert run("knowledge", *cmd) == cli.EXIT_REFUSED, cmd
-    assert "aucune construction globale" in capsys.readouterr().err
+    assert "no global build" in capsys.readouterr().err
     assert run("knowledge", "build", "--country", "ZZ") == cli.EXIT_REFUSED   # base inconnue : refus, pas de repli global
 
 
@@ -106,8 +106,8 @@ def test_import_many_collisions_duplicates_and_name_independence(home, capsys):
     junk.write_bytes(b"ceci n'est pas un pdf")
     assert run("knowledge", "import", "--country", "CM", str(a), str(b1), str(b2), str(dup), str(junk), "--no-process") == 1
     out = capsys.readouterr().out
-    assert "REFUSÉ      copie.pdf" in out and "kb.document.duplicate" in out
-    assert "REFUSÉ      junk.pdf" in out
+    assert "REFUSED     copie.pdf" in out and "kb.document.duplicate" in out
+    assert "REFUSED     junk.pdf" in out
     d = get_settings().sources_dir / "CM"
     names = sorted(p.name for p in d.iterdir())
     assert len(names) == 3 and "AE-01_ITU_Cameroun_2031.pdf" in names and "decret.pdf" in names
@@ -296,7 +296,7 @@ def test_failed_vectorization_is_reported_and_blocks_publication(home, monkeypat
     assert run("knowledge", "build", "--country", "CM", "--publish") == 1
     out = capsys.readouterr().out
     assert '"result": "partial"' in out and '"vectorization"' in out and '"status": "failed"' in out
-    assert "publish_refused" in out and "vectorisation incomplète" in out
+    assert "publish_refused" in out and "vectorization incomplete" in out
     assert status("CM")["active_version"] is None                      # rien n'a été publié
     assert run("knowledge", "publish", "--country", "CM") != 0         # la commande de publication directe est aussi refusée
     assert run("knowledge", "check", "--country", "CM") == 1           # et la vérification signale la base comme incomplète

@@ -1,12 +1,12 @@
-# Machine APPLICATIVE : API + interface + base SQLite + stockage. Les modèles d'IA sont ailleurs (ou sur la même machine) et se joignent par URL.
+# APPLICATION machine: API + interface + SQLite database + storage. The AI models are elsewhere (or on the same machine) and are reached by URL.
 #
 #   cd alerte-platform
-#   cp deploy/env.app.example deploy/.env.app        # puis renseigner les URL des modèles (jamais commité)
+#   cp deploy/env.app.example deploy/.env.app        # then fill in the model URLs (never committed)
 #   docker compose -f deploy/compose.app.yml --env-file deploy/.env.app up -d --build
 #   curl http://localhost:8000/api/v1/health
 #
-# Modèles sur la MÊME machine (Ollama sur l'hôte) : ALERTE_LLM_BASE_URL=http://host.docker.internal:11434/v1
-# Modèles sur une AUTRE machine : l'URL ou l'IP de cette machine (ou un tunnel SSH : voir docs/deploiement/aws-sandbox.md).
+# Models on the SAME machine (Ollama on the host): ALERTE_LLM_BASE_URL=http://host.docker.internal:11434/v1
+# Models on ANOTHER machine: the URL or IP of that machine (or an SSH tunnel: see docs/ALERTE_TESTING_GUIDE.md, section 16).
 services:
   alerte:
     build:
@@ -22,7 +22,7 @@ services:
     volumes:
       - alerte-data:/data
     extra_hosts:
-      - "host.docker.internal:host-gateway"   # Linux : permet de joindre un Ollama installé sur l'hôte (Docker Desktop le fournit déjà)
+      - "host.docker.internal:host-gateway"   # Linux: lets the container reach an Ollama installed on the host (Docker Desktop already provides it)
     restart: unless-stopped
 volumes:
   alerte-data:

@@ -31,7 +31,7 @@ REPO = Path(__file__).resolve().parents[3]
 ap = argparse.ArgumentParser()
 ap.add_argument("--token", required=True)
 ap.add_argument("--api", default="http://localhost:8000")
-ap.add_argument("--corpus-dir", type=Path, default=None, help="dossier contenant manifest.csv et les PDF CM-*.pdf")
+ap.add_argument("--corpus-dir", type=Path, default=None, help="folder containing manifest.csv and the CM-*.pdf PDFs")
 a = ap.parse_args()
 c = httpx.Client(base_url=a.api.rstrip("/") + "/api/v1", timeout=600, headers={"Authorization": f"Bearer {a.token}"})
 
@@ -60,7 +60,7 @@ def restore_corpus() -> Path:
     files = subprocess.run([*git, "ls-tree", "-r", "--name-only", COMMIT, "--", "alerte/data/docs/CM"], check=True, capture_output=True, text=True).stdout.split()
     for f in files:
         (out / Path(f).name).write_bytes(subprocess.run([*git, "show", f"{COMMIT}:{f}"], check=True, capture_output=True).stdout)
-    print(f"corpus restauré : {len(files)} documents dans {out}", flush=True)
+    print(f"corpus restored: {len(files)} documents in {out}", flush=True)
     return out
 
 
@@ -96,7 +96,7 @@ for r in rows:
         continue
     f = FILE_FIX.get(r["doc_id"]) or CORPUS / Path(r["file"]).name
     if not f.exists():
-        print("absent:", f.name, flush=True)
+        print("missing:", f.name, flush=True)
         continue
     meta = {"title": r["title"][:500], "doc_type": r["doc_type"] or None, "jurisdiction": "CM", "language": r["language"] or None,
             "source_url": r["url"] or None, "reliability": r["reliability"] if r["reliability"] in ("official", "summary", "unofficial") else None,
@@ -115,7 +115,7 @@ for r in rows:
 
 emb = call("POST", f"/knowledge-bases/{kb_id}/embed", json={})
 if emb and emb.get("job"):
-    print("embeddings :", wait(emb["job"]["id"], 3600)["status"], flush=True)
+    print("embeddings:", wait(emb["job"]["id"], 3600)["status"], flush=True)
 
 country = next(x for x in call("GET", "/countries") if x["name"] == "Cameroun")["id"]
 existing = {i["code"]: i for i in call("GET", "/institutions")}
@@ -157,7 +157,7 @@ def chunk(query, suffix):
     hits = call("POST", f"/knowledge-bases/{kb_id}/search", json={"query": query, "k": 10})["hits"]
     h = next((x for x in hits if x["chunk_id"].endswith(suffix)), None)
     if h is None:
-        sys.exit(f"extrait introuvable : {suffix} ({query})")
+        sys.exit(f"excerpt not found: {suffix} ({query})")
     return {"document_version_id": h["document_version_id"], "chunk_id": h["chunk_id"]}
 
 
@@ -197,10 +197,10 @@ for ic, action, kind, ev, desc, srcs in MANDATES:
     call("POST", "/mandates", json={"institution_id": inst[ic], "kind": kind, "action_code": action, "description": desc,
                                     "procedure_status": PROCEDURE.get((ic, action), "general"), "evidence_tag": ev, "sources": [chunk(q, s) for q, s in srcs]})
     n += 1
-print("mandats proposés créés :", n, flush=True)
+print("proposed mandates created:", n, flush=True)
 
 pub = call("POST", f"/knowledge-bases/{kb_id}/publish", json={"note": "Corpus réel Cameroun v1"}, ok=(200, 201, 202, 409))
-print("publication KB :", "déjà publiée (aucun changement)" if pub and pub.get("error", {}).get("code") == "kb.publish.unchanged"
+print("KB publication:", "already published (no change)" if pub and pub.get("error", {}).get("code") == "kb.publish.unchanged"
       else "ok" if pub and not pub.get("error") else pub, flush=True)
 
 SEATS = ["PROCIV", "GOUVEN", "MINSANTE", "ART", "OPS", "MAIRIE", "ANTIC"]
@@ -233,15 +233,15 @@ else:
         i = call("POST", f"/scenarios/{sc}/injects", json={"title": title, "body": body, "sim_time": t, "from_actor": frm,
                                                            "recipients": [inst[x] for x in rec], "tags": tags})
         call("PUT", f"/injects/{i['id']}/demands", json={"demands": [{"action_code": d, "derivation": "referential", "justification": "Attendu du dispositif national (voir catalogue)"} for d in dem]})
-print("scénario :", sc, flush=True)
+print("scenario:", sc, flush=True)
 
 if any(e["scenario_id"] == sc for e in call("GET", "/exercises")):
-    print("exercice déjà présent pour ce scénario : rien à créer.", flush=True)
+    print("exercise already present for this scenario: nothing to create.", flush=True)
     sys.exit(0)
 fac = {"Authorization": "Bearer " + call("POST", "/tokens", json={"role": "facilitator", "label": "cm-setup"})["token"]}
 ex = c.post("/exercises", headers=fac, json={"scenario_id": sc, "ai_mode": "ai", "title": "Crue de l'Extrême-Nord — corpus réel (IA)"}).json()
 c.put(f"/exercises/{ex['id']}/seats", headers=fac, json={"seats": [{"code": s, "institution_id": inst[s], "agent_id": agents[f"AG-{s}"], "controller": "agent"} for s in SEATS]})
 rd = c.get(f"/exercises/{ex['id']}/readiness", headers=fac).json()
-print("exercice :", ex["code"], ex["id"], "| préparation ok =", rd.get("ok"), flush=True)
+print("exercise:", ex["code"], ex["id"], "| readiness ok =", rd.get("ok"), flush=True)
 for chk in rd.get("checks", []):
     print(f"   [{chk['level']}] {chk['code']}: {chk['message'][:150]}", flush=True)

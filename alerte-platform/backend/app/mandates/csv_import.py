@@ -24,7 +24,7 @@ from .schemas import ImportReport, ImportRowError, MandateCreate
 def _row_to_create(row: dict[str, str], institutions: dict[str, str]) -> tuple[MandateCreate, str]:
     code = (row.get("institution") or "").strip()
     if code not in institutions:
-        raise ValueError(f"institution inconnue : {code!r}")
+        raise ValueError(f"unknown institution: {code!r}")
     procedure = (row.get("procedure") or "").strip()
     ready = (row.get("dependency_ready") or "").strip().lower() or None
     evidence = (row.get("evidence") or "inferred").strip().lower()
@@ -57,7 +57,7 @@ def import_csv(session: Session, workspace_id: str, text: str, principal: Any = 
         try:
             data, notes = _row_to_create(row, institutions)
             if not service.action_exists(session, workspace_id, data.action_code):
-                raise ValueError(f"action absente du catalogue : {data.action_code!r} (créez-la d'abord : « Catalogue d'actions », bouton « Importer un CSV »)")
+                raise ValueError(f"action missing from the catalogue: {data.action_code!r} (create it first: \"Action catalogue\", \"Import a CSV\" button)")
         except (ValueError, ValidationError) as exc:
             rep.errors.append(ImportRowError(line=n, import_ref=ref, error=str(exc).splitlines()[0][:300]))
             continue
@@ -90,7 +90,7 @@ def import_actions_csv(session: Session, workspace_id: str, text: str, *, dry_ru
     for n, row in enumerate(reader, start=2):
         code = (row.get("code") or "").strip()
         if not code:
-            rep.errors.append(ImportRowError(line=n, import_ref=None, error="colonne « code » vide"))
+            rep.errors.append(ImportRowError(line=n, import_ref=None, error="empty \"code\" column"))
             continue
         if code in seen or service.action_exists(session, workspace_id, code):
             rep.skipped += 1

@@ -1,4 +1,4 @@
-# Contexte de build Docker : jamais de secrets, de données ni de dépendances locales dans l'image.
+# Docker build context: never put secrets, data or local dependencies in the image.
 **/.env
 **/.env.*
 !**/.env.example

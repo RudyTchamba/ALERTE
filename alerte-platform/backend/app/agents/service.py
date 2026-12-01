@@ -30,7 +30,7 @@ from .schemas import (
 def get_profile(session: Session, workspace_id: str, profile_id: str) -> ModelProfile:
     row = session.scalar(select(ModelProfile).where(ModelProfile.id == profile_id, ModelProfile.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("profil de modèle introuvable", code="model_profile.not_found")
+        raise NotFound("model profile not found", code="model_profile.not_found")
     return row
 
 
@@ -40,14 +40,14 @@ def list_profiles(session: Session, workspace_id: str) -> list[ModelProfile]:
 
 def _check_profile(provider: str, endpoint_ref: str | None, extra: dict | None) -> None:
     if provider == "cassette" and not (extra or {}).get("cassette"):
-        raise Unprocessable("un profil cassette exige extra.cassette (nom de cassette)", code="model_profile.cassette_required")
+        raise Unprocessable("a cassette profile requires extra.cassette (cassette name)", code="model_profile.cassette_required")
     from .providers import validate_request_body
     try:
         validate_request_body((extra or {}).get("request_body"))
     except ValueError as exc:
         raise Unprocessable(str(exc), code="model_profile.request_body_invalid") from exc
     if endpoint_ref and "://" in endpoint_ref:  # défense en profondeur (le schéma l'interdit déjà)
-        raise Unprocessable("endpoint_ref est un NOM de variable, pas une URL", code="model_profile.endpoint_not_a_name")
+        raise Unprocessable("endpoint_ref is a variable NAME, not a URL", code="model_profile.endpoint_not_a_name")
 
 
 def create_profile(session: Session, workspace_id: str, data: ModelProfileCreate) -> ModelProfile:
@@ -57,7 +57,7 @@ def create_profile(session: Session, workspace_id: str, data: ModelProfileCreate
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un profil de ce nom existe déjà", code="model_profile.duplicate") from exc
+        raise Conflict("a profile with this name already exists", code="model_profile.duplicate") from exc
     return row
 
 
@@ -70,7 +70,7 @@ def update_profile(session: Session, workspace_id: str, profile_id: str, data: M
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un profil de ce nom existe déjà", code="model_profile.duplicate") from exc
+        raise Conflict("a profile with this name already exists", code="model_profile.duplicate") from exc
     return row
 
 
@@ -81,7 +81,7 @@ def delete_profile(session: Session, workspace_id: str, profile_id: str) -> None
     users = list(session.scalars(select(Agent.code).where(Agent.workspace_id == workspace_id,
                                                           Agent.model_profile_id == profile_id).order_by(Agent.code)))
     if users:
-        raise Conflict("profil utilisé par des agents : " + ", ".join(users) + ". Changez leur profil de modèle avant de le supprimer.",
+        raise Conflict("profile used by agents: " + ", ".join(users) + ". Change their model profile before deleting it.",
                        code="model_profile.in_use", details={"agents": users})
     session.delete(row)
     session.flush()
@@ -102,7 +102,7 @@ def test_profile(row: ModelProfile, settings: Any, blobs: Any = None) -> dict[st
                              LLMMessage("user", "ping")], schema={"title": "AlerteProfileTest", "type": "object"},
                             temperature=0.0, max_tokens=32, **kw)
         out.update(ok=True, model=raw.model, endpoint=raw.endpoint, tokens_in=raw.tokens_in, tokens_out=raw.tokens_out)
-        out["label"] = "SANS IA (scripted)" if row.provider == "scripted" else "model reachable"
+        out["label"] = "NO AI (scripted)" if row.provider == "scripted" else "model reachable"
     except ProviderError as exc:
         out["error"] = re.sub(r"https?://\S+", "<url>", str(exc))[:300]
     out["ms"] = int((time.monotonic() - t0) * 1000)
@@ -115,7 +115,7 @@ def test_profile(row: ModelProfile, settings: Any, blobs: Any = None) -> dict[st
 def get_agent(session: Session, workspace_id: str, agent_id: str) -> Agent:
     row = session.scalar(select(Agent).where(Agent.id == agent_id, Agent.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("agent introuvable", code="agent.not_found")
+        raise NotFound("agent not found", code="agent.not_found")
     return row
 
 
@@ -141,7 +141,7 @@ def _validate_refs(session: Session, workspace_id: str, institution_id: str | No
     if institution_id:
         ws_service.get_institution(session, workspace_id, institution_id)
     elif role_kind != "legal_adviser":
-        raise Unprocessable("institution_id est obligatoire sauf pour un conseiller juridique", code="agent.institution_required")
+        raise Unprocessable("institution_id is required except for a legal advisor", code="agent.institution_required")
     if profile_id:
         get_profile(session, workspace_id, profile_id)
 
@@ -153,14 +153,14 @@ def create_agent(session: Session, workspace_id: str, data: AgentCreate) -> Agen
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un agent de ce code existe déjà dans l'espace", code="agent.duplicate") from exc
+        raise Conflict("an agent with this code already exists in the workspace", code="agent.duplicate") from exc
     return row
 
 
 def update_agent(session: Session, workspace_id: str, agent_id: str, data: AgentUpdate) -> Agent:
     row = get_agent(session, workspace_id, agent_id)
     if row.archived_at is not None:
-        raise Conflict("agent archivé : non modifiable", code="agent.archived")
+        raise Conflict("agent archived: cannot be modified", code="agent.archived")
     ch = data.model_dump(exclude_unset=True)
     _validate_refs(session, workspace_id, ch.get("institution_id", row.institution_id),
                    ch.get("model_profile_id", row.model_profile_id), ch.get("role_kind", row.role_kind))
@@ -171,7 +171,7 @@ def update_agent(session: Session, workspace_id: str, agent_id: str, data: Agent
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un agent de ce code existe déjà dans l'espace", code="agent.duplicate") from exc
+        raise Conflict("an agent with this code already exists in the workspace", code="agent.duplicate") from exc
     return row
 
 
@@ -184,7 +184,7 @@ def archive_agent(session: Session, workspace_id: str, agent_id: str) -> Agent:
 def delete_agent(session: Session, workspace_id: str, agent_id: str) -> None:
     row = get_agent(session, workspace_id, agent_id)
     if ws_service.is_referenced(session, "agent", agent_id):
-        raise Conflict("cet agent est utilisé : archivez-le", code="agent.in_use")
+        raise Conflict("this agent is in use: archive it instead", code="agent.in_use")
     for g in session.scalars(select(AgentKbGrant).where(AgentKbGrant.agent_id == agent_id)):
         session.delete(g)
     session.flush()
@@ -216,18 +216,18 @@ def clone_agent(session: Session, workspace_id: str, agent_id: str, data: AgentC
 def set_kb_grants(session: Session, workspace_id: str, agent_id: str, kb_ids: list[str], knowledge: Any) -> list[str]:
     row = get_agent(session, workspace_id, agent_id)
     if row.archived_at is not None:
-        raise Conflict("agent archivé : non modifiable", code="agent.archived")
+        raise Conflict("agent archived: cannot be modified", code="agent.archived")
     kbs = list(dict.fromkeys(kb_ids))
     if kbs:
         if knowledge is None:
-            raise AppError("service knowledge indisponible", code="agents.knowledge_unavailable", status_code=503)
+            raise AppError("knowledge service unavailable", code="agents.knowledge_unavailable", status_code=503)
         for kb in kbs:  # la KB doit appartenir au même espace
             try:
                 overview = knowledge.kb_overview(session, workspace_id, kb)
             except NotFound:
                 overview = None
             if not overview:
-                raise NotFound("base de connaissances introuvable", code="kb.not_found", details={"kb_id": kb})
+                raise NotFound("knowledge base not found", code="kb.not_found", details={"kb_id": kb})
     current = {g.kb_id: g for g in session.scalars(select(AgentKbGrant).where(AgentKbGrant.agent_id == agent_id))}
     for kb, g in current.items():
         if kb not in kbs:

@@ -35,9 +35,9 @@ def main() -> int:
     ap.add_argument("--api", default="http://localhost:8020")
     ap.add_argument("--token", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--label", default="run", help="étiquette du mode (ex. lexical, hybrid)")
+    ap.add_argument("--label", default="run", help="mode label (e.g. lexical, hybrid)")
     ap.add_argument("--k", type=int, default=5)
-    ap.add_argument("--collections", required=True, help="périmètre OBLIGATOIRE, ex. CM ou CM,AE (aucune évaluation globale par défaut)")
+    ap.add_argument("--collections", required=True, help="REQUIRED scope, e.g. CM or CM,AE (no global evaluation by default)")
     a = ap.parse_args()
     c = httpx.Client(base_url=a.api.rstrip("/") + "/api/v1", headers={"Authorization": f"Bearer {a.token}"}, timeout=600)
     scope = set(a.collections.split(","))
@@ -72,7 +72,7 @@ def main() -> int:
     for q in questions:
         col, doc = q["collection"], q["expected_document"]
         if col not in kbs:
-            rows.append({**q, "status": "not_evaluable", "reason": "base absente"})
+            rows.append({**q, "status": "not_evaluable", "reason": "base missing"})
             continue
         cands = chunks(col, doc)
         gold = [ch["id"] for ch in cands if norm(q["evidence_quote"]) in norm(ch["text"])
@@ -81,9 +81,9 @@ def main() -> int:
         if not gold and q.get("expected_article"):
             # numéro d'article mal lu par l'OCR (« ARTICLE §3 ») : on évalue la récupération du PASSAGE (phrase retrouvée), signalé
             gold = [ch["id"] for ch in cands if norm(q["evidence_quote"]) in norm(ch["text"])]
-            resolution = "quote_only (étiquette d'article non reconnue)"
+            resolution = "quote_only (article label not recognized)"
         if not gold:
-            rows.append({**q, "status": "not_evaluable", "reason": "preuve introuvable dans le texte extrait (couverture ou extraction)"})
+            rows.append({**q, "status": "not_evaluable", "reason": "evidence not found in the extracted text (coverage or extraction)"})
             continue
         r = c.post(f"/knowledge-bases/{kbs[col]['id']}/search", json={"query": q["question"], "k": a.k}).json()
         degraded_seen = degraded_seen or bool(r.get("degraded"))
@@ -105,7 +105,7 @@ def main() -> int:
                "overall": metrics(ev), "same_language": metrics([r for r in ev if not r["cross_language"]]),
                "cross_language": metrics([r for r in ev if r["cross_language"]]),
                "by_collection": {col: metrics([r for r in ev if r["collection"] == col]) for col in sorted({r["collection"] for r in ev})},
-               "target_T1": "Recall@5 >= 0.80 sur >= 40 questions évaluables"}
+               "target_T1": "Recall@5 >= 0.80 on >= 40 evaluable questions"}
     (a.out / f"results_{a.label}.json").write_text(json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     miss = defaultdict(list)
@@ -113,7 +113,7 @@ def main() -> int:
         if r["status"] == "not_evaluable":
             miss[r["reason"]].append(r["id"])
     for k, v in miss.items():
-        print("non évaluables :", k, v)
+        print("not evaluable:", k, v)
     return 0
 
 

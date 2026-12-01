@@ -113,7 +113,7 @@ def test_unreviewed_registry_is_not_an_absent_mandate():
             assert g1.evidence_basis == "documented"  # seul le destinataire compte
             continue
         assert g1.evidence_basis == "inferred" and g1.confidence == "low" and g1.registry_state == states
-        assert any("registre non revu" in n for n in g1.notes)
+        assert any("registry not reviewed" in n for n in g1.notes)
     c = run(snap(), [], {INST["A"]: "partial"})
     assert by(c, "G1").evidence_basis == "inferred"
     # G2/G3 : « pas de chef de file / pas de procédure » sont aussi des absences
@@ -126,7 +126,7 @@ def test_proposed_mandate_blocks_documented_and_gives_low_confidence():
     prop = mandate("mp", "B", "duty", "a1", validation="proposed")
     g1 = by(run(snap(), [prop]), "G1")
     assert g1 is not None and g1.evidence_basis == "inferred" and g1.confidence == "low"
-    assert any("mandat proposé non validé" in n for n in g1.notes)
+    assert any("proposed mandate not validated" in n for n in g1.notes)
     assert any(e.ref.get("validation") == "proposed" and e.role == "context" for e in g1.evidence)
 
 

@@ -1,134 +1,184 @@
-# ALERTE — Frontend (React + TypeScript + Vite)
+# ALERTE Frontend
 
-Interface web d'ALERTE Platform : Exercise Studio (pays/institutions/mandats, bases de connaissances, agents, accès aux connaissances,
-scénarios, exercices), Simulation Room (temps réel par SSE), sièges joueur/observateur, analyse des lacunes, rapports, audit & rejeu, évaluation.
-Chaque action de l'interface correspond à une vraie opération du backend (aucune donnée factice affichée comme réelle) ; si un module backend
-manque, l'écran l'indique explicitement.
+Web interface of ALERTE (React, TypeScript, Vite). This document installs, configures, starts and verifies the frontend from a fresh clone. To test the application itself, follow the [ALERTE Testing Guide](../docs/ALERTE_TESTING_GUIDE.md). To install the backend, follow the [backend README](../backend/README.md).
 
-> Commandes exécutées et vérifiées sur Ubuntu 24.04 avec Node 22.22.3 / npm 10.9.8 / nvm 0.40.0. Les variantes Windows/macOS n'ont pas été exécutées.
+## 1. Supported platforms
 
-## 1. Stack
+ALERTE has been run on Ubuntu (developer machine) and Ubuntu 22.04 (demonstration instance). The macOS and Windows steps follow each tool's documentation and the Windows handling in `scripts/setup.py` and `scripts/dev.py`; they have not been run by the team.
 
-| Élément | Choix |
-|---|---|
-| Framework | React 19 + TypeScript 5.9 (strict ; épinglé car `openapi-typescript` ne supporte pas encore TS 7) |
-| Bundler / dev server | Vite 8 (proxy `/api` vers le backend) |
-| Données serveur | TanStack Query ; formulaires React Hook Form + Zod |
-| Routage | React Router 7 (pages chargées à la demande) |
-| Style | Tailwind CSS 4, jetons CSS (thème clair/sombre/système), icônes `lucide-react` |
-| i18n | i18next : anglais et français complets (test de parité des clés) ; langue initiale = choix mémorisé sinon langue du navigateur |
-| Tests / qualité | Vitest + Testing Library (jsdom), axe-core, oxlint (règles correctness + jsx-a11y), `tsc --noEmit` |
+## 2. Prerequisites
 
-## 2. Node.js et nvm
+| Tool | Version | Why |
+|---|---|---|
+| Node.js | 22.12 or later (`.nvmrc` in `alerte-platform/` and in `frontend/` contains `22`) | Vite and the test runner require it. `engines` in `package.json` says `>=22`, which also admits 22.0 to 22.11; those versions are too old. |
+| npm | the one shipped with Node.js | installs the locked dependencies |
+| git | any | gets the code |
 
-Node **22** (voir `.nvmrc`, `engines: ">=22"`). Si Node et nvm sont déjà installés, **ne rien réinstaller** : vérifiez seulement.
+Install Node.js with a version manager, then check it.
+
+**Linux and macOS: nvm.** Install nvm first by following its README (<https://github.com/nvm-sh/nvm#installing-and-updating>), then open a new terminal. `nvm` is a shell function; in a non-interactive shell run `. ~/.nvm/nvm.sh` first.
 
 ```bash
-node --version      # v22.x attendu
-npm --version
-nvm --version       # nvm est une fonction du shell : dans un script non interactif, faire d'abord  . ~/.nvm/nvm.sh
-nvm use             # lit .nvmrc ; si la version 22 manque :  nvm install
+nvm install 22
+nvm use 22
+node --version
 ```
 
-Windows : utiliser nvm-windows ou fnm (`nvm use 22`). **N'utilisez jamais `sudo npm`** : tout s'installe dans `frontend/node_modules`, avec votre utilisateur.
-Si `npm` se plaint de permissions, c'est qu'un ancien `sudo npm` a laissé des fichiers appartenant à root : `sudo chown -R $USER ~/.npm frontend/node_modules`
-(seul usage de `sudo` toléré ici, pour réparer les droits).
+After cloning (backend README, section 3.1), `nvm install` and `nvm use` run from `alerte-platform/` read the version from `.nvmrc`.
 
-## 3. Installation
+**Windows (PowerShell): nvm-windows or fnm.** Name the version explicitly.
 
-```bash
-cd alerte-platform/frontend
-nvm use
-npm ci              # installation exacte depuis package-lock.json (reproductible)
+```powershell
+# nvm-windows (https://github.com/coreybutler/nvm-windows)
+nvm install 22.12.0
+nvm use 22.12.0
+# or fnm (https://github.com/Schniz/fnm)
+fnm install 22
+fnm use 22
+node --version
 ```
 
-## 4. Démarrage (développement)
+Expected result: `node --version` prints `v22.12.0` or later (`v22.x`). Never use `sudo` with `npm`. Next step: Section 3.
 
-Le backend doit tourner sur `http://localhost:8000` (voir [backend/README.md](../backend/README.md)), puis dans un **second terminal** :
+## 3. Install the frontend
+
+If you followed the backend README, the code is already cloned and `scripts/setup.py` already ran `npm ci`: check that `frontend/node_modules/` exists and go to Section 4. Otherwise, get the code as described in the [backend README, section 3.1](../backend/README.md#31-get-the-code), then install the locked dependencies. `npm ci` installs exactly the versions in `package-lock.json` and replaces `node_modules/`; do not use `npm install`.
 
 ```bash
 cd alerte-platform/frontend
-npm run dev         # http://localhost:5173
+npm ci
 ```
 
-Ouvrez `http://localhost:5173/access` : créez un espace de travail (le **jeton propriétaire n'est affiché qu'une fois** : copiez-le) ou collez un jeton existant.
-Le jeton vit dans `sessionStorage` (onglet courant) ; il n'apparaît jamais dans une URL ni dans un journal. Arrêt : `Ctrl+C`.
+Expected result: `npm ci` ends without error and creates `frontend/node_modules/`. Next step: Section 4.
 
-## 5. Connexion au backend
+`python scripts/setup.py` (from `alerte-platform/`) also runs `npm ci` in `frontend/` after it installs the backend. It prints a message and still exits successfully if `npm` is not found, so check that `frontend/node_modules/` exists. See the [backend README, Section 3](../backend/README.md#3-install-the-backend).
 
-* **Développement** : le navigateur appelle `http://localhost:5173/api/...` ; Vite relaie `/api` vers `http://localhost:8000` (`vite.config.ts`). Pas de CORS à configurer.
-* **Backend ailleurs / autre port** : `ALERTE_API_URL=http://machine:8001 npm run dev` (Windows PowerShell : `$env:ALERTE_API_URL="http://machine:8001"; npm run dev`).
-* **Production** : `npm run build` crée `dist/` ; FastAPI le sert lui-même sur `http://localhost:8000/` (même origine, pas de proxy).
-* `VITE_API_BASE` (optionnelle) change le préfixe d'API dans le build (défaut `/api/v1`).
+## 4. Configure the frontend
 
-Contrats : `src/api/schema.d.ts` est **généré** depuis l'OpenAPI réel du backend (`npm run gen:api`, backend démarré) ; ne pas l'éditer.
-Certaines réponses du backend n'ont pas de `response_model` : leurs formes sont décrites à la main dans `src/api/loose.ts`. Ce qui n'existe pas côté backend est
-listé dans `src/api/pending.ts` (`TODO(api)`), sans appel factice.
+The frontend has no configuration file. Two variables exist; both are optional.
 
-## 6. Flux SSE (temps réel)
+| Variable | Read by | Default | Set it |
+|---|---|---|---|
+| `ALERTE_API_URL` | `vite.config.ts`, development server only | `http://localhost:8000` | in the shell, before `npm run dev` |
+| `VITE_API_BASE` | `src/api/client.ts`, at build time | `/api/v1` | in the shell, before `npm run build` |
 
-* **Exercice** (`src/api/sse.ts`, hook `src/features/room/useExerciseStream.ts`) : `POST /exercises/{id}/stream-token` (jeton à usage unique, 60 s) puis `EventSource`
-  sur `/exercises/{id}/stream?stream_token=…&after=<dernier seq>`. À la coupure, un **nouveau** jeton est demandé et le flux reprend après le dernier `seq` ; dédoublonnage par `seq`.
-  Le jeton de flux est le seul jeton qui apparaît dans une URL.
-* **Jobs** (ingestion, embeddings, export, import, rapports) : `GET /jobs/{id}/stream` lu avec `fetch` (en-tête `Authorization`), reprise par `after=<dernier id>`.
-* Liens de siège / observateur : `/play#t=…` et `/watch#t=…` — le fragment est lu une fois, retiré de la barre d'adresse et gardé en `sessionStorage`.
+Neither variable belongs in `backend/.env`; the backend does not read them.
 
-Vérification manuelle du flux à travers le proxy Vite (remplacer `<id>` et `<jeton>`) :
+**`ALERTE_API_URL`: where the development proxy sends `/api`.** The development server on port 5173 forwards `/api` to the backend. Set the variable when the backend does not listen on `http://localhost:8000`, for example on another port or another machine.
 
 ```bash
-ST=$(curl -s -X POST http://localhost:5173/api/v1/exercises/<id>/stream-token -H "Authorization: Bearer <jeton>" | python3 -c "import sys,json;print(json.load(sys.stdin)['stream_token'])")
-curl -N "http://localhost:5173/api/v1/exercises/<id>/stream?stream_token=$ST&after=0"
+export ALERTE_API_URL=http://localhost:8010
 ```
 
-## 7. Scripts npm
-
-| Commande | Rôle |
-|---|---|
-| `npm run dev` | serveur de développement Vite + proxy `/api` |
-| `npm run build` | `tsc -b` puis build de production dans `dist/` |
-| `npm run preview` | sert `dist/` localement (sans backend intégré) |
-| `npm run typecheck` | TypeScript strict, sans émission |
-| `npm run lint` | oxlint (correctness + accessibilité JSX) |
-| `npm test` | Vitest (95 tests, 21 fichiers, mesurés le 27/11/2026 : client API, SSE, états de la salle, pages, primitives UI + axe, parité i18n, parcours) ; `fetch` et `EventSource` sont simulés **dans les tests uniquement** |
-| `npm run test:watch` | Vitest en mode surveillance |
-| `npm run gen:api` | régénère `src/api/schema.d.ts` depuis `http://localhost:8000/api/v1/openapi.json` |
-
-Contrôle complet avant de proposer une modification : `npm run typecheck && npm run lint && npm test && npm run build`.
-
-## 8. Organisation
-
-```
-src/
-  app/          AppShell (navigation, bandeau « exercice fictif »), routes (code-splitting), thème, authentification
-  api/          client HTTP, session, SSE, hooks TanStack Query, clés, types
-  components/ui/  primitives accessibles maison (Button, Table, Dialog, Tabs, Toast, Badge…)
-  features/     un dossier par écran : geo, kb, agents, scenarios, room, gaps, reports, audit, evaluation, access, about, help (glossaire)
-  app/journey.ts  le parcours en 3 phases (menu, barre de parcours, Accueil)
-  i18n/         en/*.json et fr/*.json (mêmes clés)
-  styles/       jetons CSS et Tailwind
+```powershell
+$env:ALERTE_API_URL = "http://localhost:8010"
 ```
 
-Principes : couleur toujours accompagnée d'un mot et d'une icône ; focus visible ; lien d'évitement ; régions `aria-live` pour les événements entrants ;
-les exercices non réalisés par un vrai modèle affichent en permanence un bandeau « NO AI » ; une lacune n'est jamais présentée comme définitive avant revue humaine.
+`scripts/dev.py --port <port>` starts the backend on that port but does not pass it to the frontend. With any port other than 8000, export `ALERTE_API_URL=http://localhost:<port>` in the shell before you run `dev.py` or `npm run dev`; otherwise the interface reports that the server cannot be reached.
 
-## 8 bis. Salle de simulation : rythme, pas à pas, budget
-* Un exercice se crée en rythme **Automatique** par défaut. En rythme **Manuel**, rien n'avance sans un clic sur **Pas** (c'est la cause d'une salle « vide » après le lancement) ; le bouton **Pas** est **désactivé** hors rythme manuel (l'API répondrait 409).
-* Quand l'exercice est **en pause à cause du plafond d'appels**, un champ « Étendre le budget de » apparaît à côté de **Reprendre** : sans extension, la reprise remettrait aussitôt l'exercice en pause.
-* Les modes **Scénarisé (SANS IA)** et **Rejeu de cassette** sont signalés par un bandeau permanent ; le mode « Modèle réel » n'a pas de bandeau.
+**`VITE_API_BASE`: where the built interface calls the API.** The default `/api/v1` is a path on the same origin as the page. That is correct for the development proxy and for the production build served by the backend (Section 7). Set `VITE_API_BASE` only to build an interface that is hosted separately from the backend, for example `VITE_API_BASE=https://<api-host>/api/v1 npm run build`. The backend must then allow the interface's origin in `ALERTE_CORS_ORIGINS` (see the [backend README, Section 4](../backend/README.md#4-configure-the-backend)). One link on the audit page uses the fixed path `/api/v1/ledger/public-key` and ignores `VITE_API_BASE`.
 
-## 9. Dépannage
+**Interface language.** The interface starts in the language saved in the browser (`localStorage` key `alerte.lang`, set by the language switch). If none is saved, it starts in English; the browser language is not used. English and French are available. Operational data and corpus text stay in their original language.
 
-| Symptôme | Cause / correction |
-|---|---|
-| « The server cannot be reached » | backend arrêté ou `ALERTE_API_URL` incorrect ; tester `curl http://localhost:8000/api/v1/health` |
-| `nvm: command not found` dans un script | nvm n'est chargé que par les shells interactifs : `. ~/.nvm/nvm.sh` |
-| `npm ERR! EACCES` | fichiers créés par un ancien `sudo npm` : `sudo chown -R $USER ~/.npm frontend/node_modules` |
-| Version de Node incorrecte | `nvm use` dans `frontend/` (lit `.nvmrc`) |
-| 401 en boucle | jeton révoqué/expiré : se reconnecter depuis `/access` |
-| Types TypeScript en échec après une mise à jour du backend | `npm run gen:api` (backend démarré) |
-| Page blanche après `npm run build` servie par FastAPI | reconstruire (`npm run build`) puis redémarrer le backend |
-| Port 5173 occupé | `npm run dev -- --port 5174` |
-| Un écran affiche « Backend not available yet » | le module backend correspondant n'est pas chargé : redémarrer le backend |
-| Comportement ancien après une mise à jour du backend | redémarrer uvicorn |
+Next step: Section 5.
 
-Voir aussi `../docs/runbooks/frontend.md` (notes de conception détaillées).
+## 5. Start the frontend
+
+The backend must run for the interface to be useful (see the [backend README, Section 6](../backend/README.md#6-start-the-backend)). The frontend starts without it, but every call to `/api` fails.
+
+**Option A: `npm run dev`.** Starts the Vite development server with hot reload on port 5173 and the `/api` proxy. Start the backend first, in another terminal.
+
+```bash
+cd alerte-platform/frontend
+npm run dev
+```
+
+Expected result: Vite prints the local URL `http://localhost:5173/`.
+
+**Option B: `scripts/dev.py`.** Starts the backend with `--reload` and the frontend together, and stops both on `Ctrl+C`. Run it from `alerte-platform/`. It requires the backend virtual environment (`backend/.venv`) created by `scripts/setup.py`, and `npm` on the `PATH` (otherwise it starts only the backend and prints a message).
+
+```bash
+cd alerte-platform
+python3 scripts/dev.py
+```
+
+```powershell
+python scripts\dev.py
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `--port` | `8000` | backend port; set `ALERTE_API_URL` as described in Section 4 |
+| `--no-frontend` | off | start the backend only |
+| `--host` | off | also expose the frontend on the local network, so phones can open it |
+| `--data-dir` | `backend/data` | folder passed to the backend as `ALERTE_DATA_DIR`; it overrides a value in `backend/.env` |
+
+Expected result: `dev.py` prints `API: http://localhost:<port>/api/v1/docs   |   Frontend: http://localhost:5173`. Next step: Section 6.
+
+## 6. Verify the frontend
+
+1. Open `http://localhost:5173/access` in a browser. The access page loads, with the options to create a workspace and to sign in with a token. This confirms that the frontend is served.
+2. Check the proxy. With the backend running:
+
+```bash
+curl http://localhost:5173/api/v1/health
+```
+
+```powershell
+curl.exe http://localhost:5173/api/v1/health
+```
+
+Expected result: `{"status":"ok"}`, the same answer as `http://localhost:8000/api/v1/health` from the backend. If the call fails, the backend is not running or `ALERTE_API_URL` points to the wrong address (Section 4).
+
+Use `curl.exe`, not the PowerShell alias `curl`. To test the application, continue with the [ALERTE Testing Guide](../docs/ALERTE_TESTING_GUIDE.md).
+
+## 7. Build for production
+
+The production build is a set of static files that the backend serves itself, so one process serves both the interface (at `/`) and the API (at `/api/v1`). No Node.js process runs in production.
+
+```bash
+cd alerte-platform/frontend
+npm run build
+```
+
+`npm run build` runs `tsc -b && vite build` and writes `frontend/dist/`. `dist/` is ignored by Git, so a fresh clone has none.
+
+Expected result: `frontend/dist/index.html` and `frontend/dist/assets/` exist. Verify:
+
+```bash
+ls dist/index.html dist/assets
+```
+
+The backend decides at start-up whether to serve `frontend/dist`: it serves it only if the folder exists when the backend starts. Start or restart the backend after every build (see the [backend README, Section 6](../backend/README.md#6-start-the-backend)), then open `http://localhost:<backend-port>/access`. A blank page or an old interface after a build means the backend was not restarted.
+
+## 8. Stop the frontend
+
+- `npm run dev`: press `Ctrl+C` in its terminal.
+- `scripts/dev.py`: press `Ctrl+C`; it stops the backend and the frontend.
+- Production: nothing to stop; the backend serves the files. See the [backend README, Section 8](../backend/README.md#8-stop-the-backend).
+
+If a process stays alive, find it and end it:
+
+```bash
+ss -ltnp | grep -E ':(8000|5173) '
+kill <pid>
+```
+
+On Windows, find the process with `netstat -ano | findstr :5173` and end it with `taskkill /PID <pid>`. Verify that `http://localhost:5173` no longer answers.
+
+## 9. Automated tests
+
+Run these from `alerte-platform/frontend/`. They need no backend: the tests simulate `fetch` and `EventSource`. Each command exits with status 0 on success.
+
+```bash
+npm run typecheck    # TypeScript check, no output files
+npm run lint         # oxlint on src/
+npm test             # vitest run (jsdom)
+npm run build        # type check and production build (Section 7)
+```
+
+For the backend tests, see the [backend README, Section 10](../backend/README.md#10-automated-tests).
+
+## 10. Docker
+
+`deploy/` contains Docker files for the application that have not been built by the team; they are not a supported installation method for the frontend. For Docker, see the [backend README, Section 11](../backend/README.md#11-docker).

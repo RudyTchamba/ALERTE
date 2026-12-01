@@ -220,7 +220,7 @@ def test_openai_compat_client_batches_errors_and_fingerprint():
     emb2 = OpenAICompatEmbedder("http://h", "m", transport=httpx.MockTransport(handler), retries=0)
     emb2.embed(["x"])
     emb2._client = httpx.Client(transport=httpx.MockTransport(bad_dim))
-    with pytest.raises(EmbedderError, match="refus de mélanger"):
+    with pytest.raises(EmbedderError, match="refusing to mix"):
         emb2.embed(["y"])
 
 

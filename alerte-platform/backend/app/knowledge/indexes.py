@@ -41,7 +41,7 @@ def fts5_available(conn) -> bool:  # noqa: ANN001
 def create_fts(engine) -> None:  # noqa: ANN001
     with engine.begin() as conn:
         if not fts5_available(conn):
-            raise RuntimeError("SQLite sans FTS5 : le module knowledge ne peut pas démarrer")
+            raise RuntimeError("SQLite without FTS5: the knowledge module cannot start")
         conn.exec_driver_sql(FTS_DDL)
 
 

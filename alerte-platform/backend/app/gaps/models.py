@@ -114,7 +114,7 @@ class GapReview(Base):
 @event.listens_for(GapReview, "before_update")
 @event.listens_for(GapReview, "before_delete")
 def _gap_review_append_only(*_a) -> None:  # noqa: ANN002
-    raise RuntimeError("gap_review est en ajout seul (aucun UPDATE/DELETE)")
+    raise RuntimeError("gap_review is append-only (no UPDATE/DELETE)")
 
 
 for _op in ("UPDATE", "DELETE"):

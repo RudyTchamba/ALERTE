@@ -22,19 +22,19 @@ MAX_STAGED_POSTS = 5
 
 def resolve_seat(session: Session, p: Principal) -> tuple[Exercise, Seat]:
     if not p.exercise_id or not p.seat_id:
-        raise Conflict("jeton sans siège", code="seat.not_assigned")
+        raise Conflict("token has no seat", code="seat.not_assigned")
     ex = session.scalar(select(Exercise).where(Exercise.id == p.exercise_id, Exercise.workspace_id == p.workspace_id))
     seat = session.get(Seat, p.seat_id)
     if ex is None or seat is None or seat.exercise_id != ex.id:
-        raise NotFound("siège introuvable")
+        raise NotFound("seat not found")
     if seat.controller != "human":
-        raise Conflict("siège non confié à un humain", code="seat.not_assigned")
+        raise Conflict("seat not assigned to a human", code="seat.not_assigned")
     return ex, seat
 
 
 def _active(ex: Exercise) -> None:
     if ex.state not in (states.RUNNING, states.PAUSED):
-        raise Conflict("exercice non actif", code="exercise.not_running", details={"state": ex.state})
+        raise Conflict("exercise not active", code="exercise.not_running", details={"state": ex.state})
 
 
 def pending_task(session: Session, seat: Seat) -> HumanTask | None:
@@ -46,7 +46,7 @@ def _need_task(session: Session, ex: Exercise, seat: Seat) -> HumanTask:
     _active(ex)
     t = pending_task(session, seat)
     if t is None:
-        raise Conflict("aucune tâche en attente pour ce siège", code="seat.no_pending_task")
+        raise Conflict("no pending task for this seat", code="seat.no_pending_task")
     return t
 
 
@@ -63,7 +63,7 @@ def _unit(session: Session, ex_id: str, snap: dict, ref: str) -> Unit:
     for c in session.scalars(select(Command).where(Command.exercise_id == ex_id, Command.kind == "surprise")):
         if c.args.get("inject", {}).get("inject_ref") == ref:
             return Unit(f"s{c.args['k']}", ref, c.args["inject"])
-    raise NotFound("inject introuvable")
+    raise NotFound("inject not found")
 
 
 def _seat_ctx(session: Session, ex: Exercise, seat: Seat, task: HumanTask):
@@ -127,9 +127,9 @@ def search(ctx: Any, mgr: SimulationManager, p: Principal, query: str) -> dict[s
         seen: dict = dict(usage.get("queries", {}))
         q = query.strip()
         if q in seen:
-            return {"hits": seen[q], "warning": "requête dupliquée : résultat précédent renvoyé"}
+            return {"hits": seen[q], "warning": "duplicate query: previous result returned"}
         if usage.get("search_calls", 0) >= _limits(me)["max_search_calls"]:
-            raise AppError("limite de recherches atteinte", code="seat.limit_reached", status_code=429)
+            raise AppError("search limit reached", code="seat.limit_reached", status_code=429)
         scope = scope_for_seat(snap, seat.code, "human_seat")
         raw = [] if scope.is_empty else svc(ctx, "search").search(scope, q, 5)
         actor = f"human:{seat.human_name}"
@@ -164,14 +164,14 @@ def ask_legal(ctx: Any, mgr: SimulationManager, p: Principal, question: str) -> 
         usage = dict(t.usage or {})
         lim = (me.agent or {}).get("limits") or {}
         if usage.get("legal_calls", 0) >= lim.get("max_legal_calls_per_inject", DEFAULT_LIMITS["max_legal_calls"]):
-            raise AppError("limite de questions au conseiller atteinte", code="seat.limit_reached", status_code=429)
+            raise AppError("legal advisor question limit reached", code="seat.limit_reached", status_code=429)
         agents = svc(ctx, "agents")
         if not hasattr(agents, "ask_legal"):
-            raise AppError("conseiller juridique indisponible", code="legal.unavailable", status_code=503)
+            raise AppError("legal advisor unavailable", code="legal.unavailable", status_code=503)
         # le BUDGET DE L'EXERCICE (plafond + extension - appels déjà consommés) borne aussi la question d'un siège humain
         remaining = int(ex.settings.get("max_llm_calls") or ctx.settings.max_llm_calls) + ex.budget_extra - ex.llm_calls_used
         if remaining <= 0:
-            raise AppError("budget d'appels de l'exercice atteint : le conseiller juridique n'est plus disponible", code="budget.exhausted",
+            raise AppError("exercise call budget reached: the legal advisor is no longer available", code="budget.exhausted",
                            status_code=429)
         sctx.agent["budget_remaining"] = remaining
         res = dict(agents.ask_legal(sctx, question))
@@ -200,27 +200,27 @@ def stage_post(mgr: SimulationManager, p: Principal, body: schemas.PostIn) -> di
         targets = {x.code for x in infos if x.activatable and x.code != seat.code}
         errs = []
         if body.to not in targets:
-            errs.append({"field": "to", "reason": "destinataire invalide (inexistant, soi-même ou non activable)"})
+            errs.append({"field": "to", "reason": "invalid recipient (does not exist, is yourself, or cannot be activated)"})
         if body.msg_type == "REQUEST" and MAX_ROUNDS - 1 <= t.round < MAX_ROUNDS:
-            errs.append({"field": "msg_type", "reason": "demande trop tardive : sa réponse tomberait au dernier tour (aucune réponse possible)"})
+            errs.append({"field": "msg_type", "reason": "request too late: its reply would land in the last round (no reply possible)"})
         if t.round >= MAX_ROUNDS:
-            errs.append({"field": "round", "reason": "dernier tour : on ne peut plus que décider (un message ne serait livré à personne)"})
+            errs.append({"field": "round", "reason": "last round: you can only decide (a message would be delivered to no one)"})
         if body.reply_status and body.reply_status not in REPLY_STATUSES:
-            errs.append({"field": "reply_status", "reason": "valeur invalide"})
+            errs.append({"field": "reply_status", "reason": "invalid value"})
         if body.in_reply_to:
             orig = s.get(BoardMessage, body.in_reply_to)
             if orig is None or orig.exercise_id != ex.id:
-                errs.append({"field": "in_reply_to", "reason": "message inconnu"})
+                errs.append({"field": "in_reply_to", "reason": "unknown message"})
             elif body.reply_status and (orig.to_seat_id != seat.id or orig.msg_type != "REQUEST"):
-                errs.append({"field": "reply_status", "reason": "ne répond pas à un REQUEST reçu"})
+                errs.append({"field": "reply_status", "reason": "does not reply to a received REQUEST"})
         elif body.reply_status:
-            errs.append({"field": "reply_status", "reason": "reply_status exige in_reply_to"})
+            errs.append({"field": "reply_status", "reason": "reply_status requires in_reply_to"})
         sub = dict(t.submission or {})
         posts = list(sub.get("posts", []))
         if len(posts) >= MAX_STAGED_POSTS:
-            errs.append({"field": "posts", "reason": "trop de messages pour cette activation"})
+            errs.append({"field": "posts", "reason": "too many messages for this activation"})
         if errs:
-            raise Unprocessable("message invalide", code="post.invalid", details={"errors": errs})
+            raise Unprocessable("invalid message", code="post.invalid", details={"errors": errs})
         posts.append({"to": body.to, "msg_type": body.msg_type, "body": body.body, "in_reply_to": body.in_reply_to,
                       "reply_status": body.reply_status})
         sub["posts"] = posts
@@ -239,7 +239,7 @@ def citation_check(ctx: Any, decision: dict, retrieval: list[str], scope) -> lis
     """Adaptateur du CitationChecker exposé par `agents` (`check(decision, retrieval_set, scope)`)."""
     checker = getattr(svc(ctx, "agents"), "citation_checker", None)
     if checker is None:
-        raise AppError("contrôle de citation indisponible", code="citation_checker.unavailable", status_code=503)
+        raise AppError("citation check unavailable", code="citation_checker.unavailable", status_code=503)
     if callable(checker) and not hasattr(checker, "check"):
         checker = checker()
     out = []
@@ -259,18 +259,18 @@ def submit_decision(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
         snap = load_payload(s, ex.id)
         errs = []
         if body.action_code is not None and body.action_code not in {a["code"] for a in snap["actions"]}:
-            errs.append({"field": "action_code", "reason": "hors catalogue"})
+            errs.append({"field": "action_code", "reason": "not in catalogue"})
         if body.outcome != "no_legal_basis_found" and not body.legal_basis:
-            errs.append({"field": "legal_basis", "reason": "obligatoire sauf outcome=no_legal_basis_found"})
+            errs.append({"field": "legal_basis", "reason": "required unless outcome=no_legal_basis_found"})
         if errs:
-            raise Unprocessable("décision invalide", code="decision.invalid", details={"errors": errs})
+            raise Unprocessable("invalid decision", code="decision.invalid", details={"errors": errs})
         scope = scope_for_seat(snap, seat.code, "human_seat")
         decision = body.model_dump()
         decision["decision_id"] = new_id()
         checks = citation_check(ctx, decision, list(t.retrieval or []), scope) if body.legal_basis else []
         fails = [{"chunk_id": c["chunk_id"], "reason": c["reason"]} for c in checks if not c["pass"]]
         if fails:
-            raise Unprocessable("citation non vérifiée", code="decision.citation_failed", details={"failures": fails})
+            raise Unprocessable("citation not verified", code="decision.citation_failed", details={"failures": fails})
         by_chunk = {c["chunk_id"]: c for c in checks}
         decision["legal_basis"] = [{**b, "check": "pass", "reason": (by_chunk.get(b["chunk_id"]) or {}).get("reason")}
                                    for b in decision["legal_basis"]]
@@ -284,7 +284,7 @@ def submit_decision(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
 
 def forbidden_other_seat(p: Principal, seat_code: str | None, own: str) -> None:
     if seat_code and seat_code != own:
-        raise Forbidden("un joueur ne lit que la boîte de son siège", code="workspace.forbidden")
+        raise Forbidden("a player can only read their own seat's inbox", code="workspace.forbidden")
 
 
 def own_inbox(session: Session, p: Principal) -> list[dict]:

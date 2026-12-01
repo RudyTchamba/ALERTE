@@ -42,7 +42,7 @@ def test_t6_time_and_calls():
 
 def test_t6_scripted_note():
     r = m.t6_time_calls([ev("SNAPSHOT", -1, {"ai_mode": "scripted"}), ev("INJECT", 0), ev("STATE", 1)])
-    assert r["llm_calls"] == 0 and "sans IA" in r["note"]
+    assert r["llm_calls"] == 0 and "no-AI" in r["note"]
 
 
 def _qs(n):
@@ -96,7 +96,7 @@ def test_t4_precision_ci_and_kappa():
 
 def test_t4_single_reviewer_has_no_kappa_and_none_is_not_computed():
     r = m.t4_not_invented([make_gap("a", reviews=[review("r1", "real")])])
-    assert r["kappa"] is None and "2 relecteurs" in r["kappa_note"] and r["value"] == 1.0
+    assert r["kappa"] is None and "2 reviewers" in r["kappa_note"] and r["value"] == 1.0
     z = m.t4_not_invented([make_gap("a", reviews=[review("r1", None, action="comment")])])
     assert z["status"] == "not_computed" and z["value"] is None
 

@@ -27,15 +27,15 @@ def sh(cmd: list[str], cwd: Path | None = None) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--python", default=sys.executable, help="interpréteur utilisé pour créer le venv (3.11+)")
+    ap.add_argument("--python", default=sys.executable, help="interpreter used to create the venv (3.11+)")
     ap.add_argument("--skip-frontend", action="store_true")
-    ap.add_argument("--prod", action="store_true", help="n'installe pas les dépendances de développement")
+    ap.add_argument("--prod", action="store_true", help="do not install development dependencies")
     args = ap.parse_args()
 
     py = Path(args.python)
     out = subprocess.run([str(py), "-c", "import sys; print(sys.version_info[:2] >= (3, 11))"], capture_output=True, text=True)
     if out.stdout.strip() != "True":
-        print("Python 3.11+ requis (3.12 recommandé) : utilisez --python /chemin/vers/python3.12", file=sys.stderr)
+        print("Python 3.11+ required (3.12 recommended): use --python /path/to/python3.12", file=sys.stderr)
         return 2
 
     venv = BACKEND / ".venv"
@@ -49,17 +49,17 @@ def main() -> int:
     env_file, example = BACKEND / ".env", ROOT / ".env.example"
     if not env_file.exists() and example.exists():
         shutil.copyfile(example, env_file)
-        print(f"Créé {env_file} depuis .env.example (à adapter ; jamais commité).")
+        print(f"Created {env_file} from .env.example (adapt it; never commit it).")
 
     if not args.skip_frontend:
         npm = shutil.which("npm")
         if not npm:
-            print("npm introuvable : activez Node 22 (`nvm install && nvm use`) puis relancez, ou utilisez --skip-frontend.")
+            print("npm not found: activate Node 22 (`nvm install && nvm use`) and rerun, or use --skip-frontend.")
         else:
             sh([npm, "ci"], cwd=FRONTEND)
 
-    print("\nInstallation terminée. Vérification : python scripts/doctor.py")
-    print("Lancement développement : python scripts/dev.py")
+    print("\nInstallation complete. To check it: python scripts/doctor.py")
+    print("Start in development mode: python scripts/dev.py")
     return 0
 
 

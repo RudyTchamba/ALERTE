@@ -200,7 +200,7 @@ def test_embeddings_reused_only_when_fingerprint_identical(tmp_path):
     other = Env(tmp_path / "other", embedder=FixtureEmbedder(32))      # empreinte différente (dimension)
     wo = other.workspace()
     report, result, _ = do_import(other, wo, data)
-    assert report["summary"]["embeddings_reusable"] is False and any("à recalculer" in w for w in report["warnings"])
+    assert report["summary"]["embeddings_reusable"] is False and any("to be recomputed" in w for w in report["warnings"])
     assert result["embeddings_reused"] == 0 and result["embeddings_to_recompute"] is True
     with other.session() as s:
         assert s.scalar(select(func.count()).select_from(ChunkEmbedding)) == 0
@@ -251,7 +251,7 @@ def test_trap_zip_slip_absolute_backslash_and_whitelist(good):
     for evil in ("../evil.txt", "data/../../evil.txt", "/etc/passwd", "C:/Windows/x.txt", "data\\sources\\x.pdf",
                  "data/sources/../../x", "~/x", "script.sh", "data/other.json", "data/sources/a/b.txt"):
         rep = assert_rejected(env, ws, rewrite(data, lambda es, evil=evil: es + [(evil, b"x")]), "kb.import.integrity_failed")
-        assert "chemin" in rep["errors"][0]["message"] or "traversée" in rep["errors"][0]["message"]
+        assert "path" in rep["errors"][0]["message"]
 
 
 def test_trap_symlink_and_duplicate_entries(good):

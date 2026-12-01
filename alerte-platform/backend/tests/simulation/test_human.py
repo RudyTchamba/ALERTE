@@ -171,7 +171,7 @@ def test_player_limits_duplicates_and_scope_violation(world):
     ex_id, player = setup_human(world)
     h1 = world.client.post(f"{API}/seats/me/search", json={"query": "alerts"}, headers=player).json()
     dup = world.client.post(f"{API}/seats/me/search", json={"query": "alerts"}, headers=player).json()
-    assert dup["hits"] == h1["hits"] and "dupliquée" in dup["warning"]
+    assert dup["hits"] == h1["hits"] and "duplicate" in dup["warning"]
     world.search.leak = True  # moteur défaillant : renvoie un chunk d'une autre KB
     r = world.client.post(f"{API}/seats/me/search", json={"query": "second"}, headers=player).json()
     assert "c9" not in {h["chunk_id"] for h in r["hits"]}

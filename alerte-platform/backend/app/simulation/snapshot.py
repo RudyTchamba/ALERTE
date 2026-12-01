@@ -167,7 +167,7 @@ def seat_entry(payload: dict, seat_code: str) -> dict:
     for s in payload["seats"]:
         if s["code"] == seat_code:
             return s
-    raise NotFound("siège introuvable dans le snapshot")
+    raise NotFound("seat not found in the snapshot")
 
 
 def scope_for_seat(payload: dict, seat_code: str, purpose: str = "agent") -> SearchScope:
@@ -186,7 +186,7 @@ def load_payload(session: Session, exercise_id: str) -> dict:
     from .models import ExerciseSnapshot
     snap = session.get(ExerciseSnapshot, exercise_id)
     if snap is None:
-        raise NotFound("snapshot introuvable (exercice non lancé)")
+        raise NotFound("snapshot not found (exercise not started)")
     return snap.payload
 
 

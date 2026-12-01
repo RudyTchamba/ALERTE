@@ -57,7 +57,7 @@ export function Dialog({ open, onClose, title, children, footer, wide }: {
           <Button variant="ghost" size="sm" aria-label={t('common.close')} onClick={onClose}><X className="h-4 w-4" aria-hidden /></Button>
         </div>
         {/* Seul le corps défile, et seulement si le contenu dépasse l'écran : l'en-tête et les boutons du pied restent toujours visibles. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-6 py-5">{children}</div>
         {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-surface2/40 px-6 py-4">{footer}</div>}
       </div>
     </div>

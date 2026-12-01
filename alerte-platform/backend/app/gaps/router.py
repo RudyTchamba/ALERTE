@@ -133,10 +133,10 @@ def detect_gaps(exercise_id: str, p: Principal = Depends(Facilitator), session: 
     _guard(ctx, session, p, exercise_id)
     engine = ctx.services.get("gap_engine")
     if engine is None:
-        raise NotFound("moteur de lacunes indisponible")
+        raise NotFound("gap engine unavailable")
     snapshot, _sha = engine.load_snapshot(session, exercise_id)
     if snapshot.get("workspace_id") != p.workspace_id:
-        raise NotFound("exercice introuvable")
+        raise NotFound("exercise not found")
     return engine.run(session, exercise_id, final=True)
 
 
@@ -168,5 +168,5 @@ def verify_reform_draft(sha256: str, session: Session = Depends(get_session), ct
     """PUBLIC (sans jeton) : qui détient le document imprimé (donc son empreinte) peut vérifier son authenticité,
     son intégrité et celle du registre de l'exercice. Rien d'autre n'est exposé."""
     if len(sha256) != 64 or any(c not in "0123456789abcdef" for c in sha256):
-        raise NotFound("empreinte inconnue")
+        raise NotFound("unknown fingerprint")
     return reform.verify(ctx, session, sha256)

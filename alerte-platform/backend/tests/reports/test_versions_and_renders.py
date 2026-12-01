@@ -32,7 +32,7 @@ def test_generate_builds_structured_content_with_ledger_head(rep):
     assert led["verify"]["ok"] is True and led["head_seq"] == v["ledger_head_seq"] and led["head_hash"] == v["ledger_head_hash"]
     assert led["head_seq"] and len(led["head_hash"]) == 64 and c["cover"]["snapshot_sha256"] == "a" * 64
     assert [f["id"] for f in c["findings"]] == ["gap-a", "gap-b"] and [h["id"] for h in c["hypotheses"]] == ["gap-h"]
-    assert c["executive_summary"]["citations_text"] == "19 / 20 citations vérifiées" and c["executive_summary"]["decisions_count"] == 1
+    assert c["executive_summary"]["citations_text"] == "19 / 20 citations verified" and c["executive_summary"]["decisions_count"] == 1
     assert c["context"]["models"] == ["p/m"] and c["context"]["institutions"][0]["code"] == "MET"
     assert c["annexes"]["kb_inventory"][0]["documents"][0]["code"] == "CM-S01" and c["annexes"]["kb_coverage"]["ratio"] == 0.75
     assert c["scorecard"]["dimensions_total"] == 13 and c["scorecard"]["overall_score"] is None  # « non évalué »
@@ -97,21 +97,21 @@ def test_markdown_json_csv_xlsx_renders_and_hashes(rep):
     md = artifact(rep, vid, "md")
     text_ = md.text
     assert md.headers["x-content-sha256"] == hashlib.sha256(md.content).hexdigest()
-    for needle in ("## 0. Page de garde et intégrité", v["ledger_head_hash"], f"seq {v['ledger_head_seq']}", "## 4. Constats", "## 5. Hypothèses non confirmées",
-                   "## 7. Plan d'amélioration", "## 9. Scorecard", "non évalué", "## 11. Limites de l'analyse",
-                   "non trouvée dans le corpus K", "non calculé"):
+    for needle in ("## 0. Cover page and integrity", v["ledger_head_hash"], f"seq {v['ledger_head_seq']}", "## 4. Findings", "## 5. Unconfirmed hypotheses",
+                   "## 7. Improvement plan", "## 9. Scorecard", "not assessed", "## 11. Limits of the analysis",
+                   "not found in corpus K", "not computed"):
         assert needle in text_, needle
-    assert text_.index("## 4. Constats") < text_.index("### 4.1 Lacune a") < text_.index("## 5. Hypothèses") < text_.index("### 5.1 Lacune h") < text_.index("## 7.")
+    assert text_.index("## 4. Findings") < text_.index("### 4.1 Lacune a") < text_.index("## 5. Unconfirmed hypotheses") < text_.index("### 5.1 Lacune h") < text_.index("## 7.")
     assert artifact(rep, vid, "md").content == md.content  # déterministe / mis en cache
     js = artifact(rep, vid, "json")
     assert json.loads(js.content) == v["content"]
     rows = list(csv.DictReader(io.StringIO(artifact(rep, vid, "csv").content.decode("utf-8-sig"))))
-    assert [r["gap_id"] for r in rows] == ["gap-a", "gap-b", "gap-h"] and [r["section"] for r in rows] == ["constat", "constat", "hypothese"]
+    assert [r["gap_id"] for r in rows] == ["gap-a", "gap-b", "gap-h"] and [r["section"] for r in rows] == ["finding", "finding", "hypothesis"]
     assert rows[0]["severity"] == "3" and rows[0]["fingerprint"] == v["content"]["findings"][0]["fingerprint"]
     wb = load_workbook(io.BytesIO(artifact(rep, vid, "xlsx").content))
-    assert wb.sheetnames == ["Intégrité", "Lacunes", "Preuves", "Références", "Plan", "Revues"]
-    assert wb["Lacunes"].max_row == 4 and wb["Plan"].max_row >= 2 and wb["Revues"].max_row == 3  # revue de a + rejet de rej (historique conservé)
-    assert v["ledger_head_hash"] in [c.value for row in wb["Intégrité"].iter_rows() for c in row]
+    assert wb.sheetnames == ["Integrity", "Gaps", "Evidence", "References", "Plan", "Reviews"]
+    assert wb["Gaps"].max_row == 4 and wb["Plan"].max_row >= 2 and wb["Reviews"].max_row == 3  # revue de a + rejet de rej (historique conservé)
+    assert v["ledger_head_hash"] in [c.value for row in wb["Integrity"].iter_rows() for c in row]
     arts = {a["format"]: a for a in version(rep, vid)["artifacts"]}
     assert set(arts) == {"md", "json", "csv", "xlsx"} and arts["md"]["bytes"] == len(md.content)
     assert rep.client.get(f"{API}/report-versions/{vid}/artifacts/docx", headers=rep.h).status_code == 404
@@ -122,7 +122,7 @@ def test_csv_and_xlsx_neutralise_formula_injection(rep):
     vid = generate(rep)["version_id"]
     rows = list(csv.DictReader(io.StringIO(artifact(rep, vid, "csv").content.decode("utf-8-sig"))))
     assert rows[0]["title"].startswith("'=") and rows[0]["description"].startswith("'+")
-    ws = load_workbook(io.BytesIO(artifact(rep, vid, "xlsx").content))["Lacunes"]
+    ws = load_workbook(io.BytesIO(artifact(rep, vid, "xlsx").content))["Gaps"]
     cell = ws.cell(2, 6)
     assert cell.data_type == "s" and str(cell.value).startswith("'=")
 
@@ -141,8 +141,8 @@ def test_pdf_is_real_with_expected_fields_and_recorded_hash(rep):
     assert pages > 0
     v = version(rep, vid)
     flat = " ".join(txt.split())
-    for needle in ("Rapport crue", "Page de garde", "EX-001", "Constats", "Hypothèses non confirmées", "Limites de l'analyse",
-                   "Scorecard", "non évalué", "non calculé", v["ledger_head_hash"][:16], "Page 1 /", "Lacune a"):
+    for needle in ("Rapport crue", "Cover page", "EX-001", "Findings", "Unconfirmed hypotheses", "Limits of the analysis",
+                   "Scorecard", "not assessed", "not computed", v["ledger_head_hash"][:16], "Page 1 /", "Lacune a"):
         assert needle in flat, needle
     assert r.headers["x-content-sha256"] == hashlib.sha256(r.content).hexdigest()
     art = next(a for a in version(rep, vid)["artifacts"] if a["format"] == "pdf")
@@ -150,14 +150,14 @@ def test_pdf_is_real_with_expected_fields_and_recorded_hash(rep):
     assert artifact(rep, vid, "pdf").content == r.content  # cache par hash du contenu
 
 
-def test_pdf_banner_sans_ia(rep):
+def test_pdf_banner_no_ai(rep):
     from tests.evaluation.fakes import seed_ledger
     rep.exercise("EX9")
     seed_ledger(rep.ctx, "EX9", ai_mode="scripted")
     rep.gaps.put(rep.ws, "EX9", [make_gap("a")])
     vid = generate(rep, "EX9")["version_id"]
     _, txt = pdf_text(artifact(rep, vid, "pdf").content)
-    assert "SANS IA" in txt and "SANS IA" in artifact(rep, vid, "md").text.splitlines()[0]
+    assert "NO AI" in txt and "NO AI" in artifact(rep, vid, "md").text.splitlines()[0]
 
 
 def test_pdf_renders_arabic_without_crash_and_marks_rtl(rep):
@@ -168,7 +168,7 @@ def test_pdf_renders_arabic_without_crash_and_marks_rtl(rep):
     html = render_html(version(rep, vid)["content"])
     assert 'dir="rtl"' in html and 'lang="ar"' in html and ar_title in html
     pages, txt = pdf_text(artifact(rep, vid, "pdf").content)
-    assert pages > 0 and "Constats" in txt
+    assert pages > 0 and "Findings" in txt
     assert any("؀" <= ch <= "ۿ" or "ﭐ" <= ch <= "﻿" for ch in txt)  # glyphes arabes présents dans le texte extrait
 
 
@@ -193,5 +193,5 @@ def test_xlsx_renders_a_gap_without_any_international_reference(rep):
     content = version(rep, res["version_id"])["content"]
     content["references"] = [{"gap_title": "Lacune X", "references": [], "message": "sources insuffisantes (< 2 juridictions)"}]
     wb = load_workbook(io.BytesIO(tabular.render_xlsx(content)))
-    rows = list(wb["Références"].iter_rows(values_only=True))
+    rows = list(wb["References"].iter_rows(values_only=True))
     assert rows[1][0] == "Lacune X" and rows[1][1] is None and "insuffisantes" in rows[1][8]

@@ -87,27 +87,27 @@ def sniff_kind(ext: str, head: bytes, path: Path) -> str:
     """Vérifie le type réel (signature) ; renvoie pdf|docx|md|txt|csv ou lève ExtractionError."""
     ext = ext.lower()
     if ext not in ALLOWED_EXTENSIONS:
-        raise ExtractionError(f"extension non autorisée : {ext or '(aucune)'}", "kb.document.bad_type")
+        raise ExtractionError(f"extension not allowed: {ext or '(none)'}", "kb.document.bad_type")
     if ext == ".pdf":
         if not head.startswith(b"%PDF-"):
-            raise ExtractionError("le fichier n'est pas un PDF (signature absente)", "kb.document.bad_type")
+            raise ExtractionError("the file is not a PDF (signature missing)", "kb.document.bad_type")
         return "pdf"
     if ext == ".docx":
         if not head.startswith(b"PK"):
-            raise ExtractionError("le fichier n'est pas un DOCX (signature absente)", "kb.document.bad_type")
+            raise ExtractionError("the file is not a DOCX (signature missing)", "kb.document.bad_type")
         try:
             with zipfile.ZipFile(path) as z:
                 names = z.namelist()
                 if "word/document.xml" not in names:
-                    raise ExtractionError("DOCX invalide (word/document.xml absent)", "kb.document.bad_type")
+                    raise ExtractionError("invalid DOCX (word/document.xml missing)", "kb.document.bad_type")
                 total = sum(i.file_size for i in z.infolist())
                 if total > 500 * 1024 * 1024 or len(names) > 10_000:
-                    raise ExtractionError("DOCX refusé (taille décompressée excessive)", "kb.document.bad_type")
+                    raise ExtractionError("DOCX refused (excessive uncompressed size)", "kb.document.bad_type")
         except zipfile.BadZipFile as exc:
-            raise ExtractionError("DOCX corrompu", "kb.document.bad_type") from exc
+            raise ExtractionError("corrupted DOCX", "kb.document.bad_type") from exc
         return "docx"
     if b"\x00" in head and not head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        raise ExtractionError("fichier binaire refusé pour une extension texte", "kb.document.bad_type")
+        raise ExtractionError("binary file refused for a text extension", "kb.document.bad_type")
     return {".md": "md", ".markdown": "md", ".txt": "txt", ".csv": "csv"}[ext]
 
 
@@ -119,7 +119,7 @@ def decode_text(data: bytes) -> tuple[str, list[str]]:
             pass
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16"), []
-    return data.decode("cp1252", errors="replace"), ["encodage non UTF-8 : décodé en cp1252 (à vérifier)"]
+    return data.decode("cp1252", errors="replace"), ["non-UTF-8 encoding: decoded as cp1252 (to be checked)"]
 
 
 # --------------------------------------------------------------------------- OCR
@@ -139,10 +139,10 @@ class OcrEngine:
             self.available = [x for x in self.requested if x in have]
             self.missing = [x for x in self.requested if x not in have]
             if not self.available:
-                self.error = f"langues OCR absentes : {', '.join(self.requested)}"
+                self.error = f"OCR languages missing: {', '.join(self.requested)}"
         except Exception as exc:  # noqa: BLE001 - Tesseract absent, chemin invalide…
             self._tess = None
-            self.error = f"Tesseract indisponible : {str(exc)[:120]}"
+            self.error = f"Tesseract unavailable: {str(exc)[:120]}"
 
     def _config(self) -> str:
         return f'--tessdata-dir "{self.tessdata}"' if self.tessdata else ""
@@ -226,32 +226,32 @@ def extract_pdf(path: Path, ocr: OcrEngine | None, on_ocr: Callable[[int], None]
     except Exception as exc:  # noqa: BLE001
         msg = str(exc).lower()
         if "password" in msg or "encrypt" in msg:
-            raise ExtractionError("PDF chiffré : refusé", "kb.document.encrypted") from exc
-        raise ExtractionError(f"PDF illisible : {str(exc)[:150]}") from exc
+            raise ExtractionError("encrypted PDF: refused", "kb.document.encrypted") from exc
+        raise ExtractionError(f"unreadable PDF: {str(exc)[:150]}") from exc
     with pdf:
         n = len(pdf.pages)
         if n > MAX_PDF_PAGES:
-            raise ExtractionError(f"PDF trop volumineux ({n} pages, maximum {MAX_PDF_PAGES})", "kb.document.too_large")
+            raise ExtractionError(f"PDF too large ({n} pages, maximum {MAX_PDF_PAGES})", "kb.document.too_large")
         ocr_doc = None
         for i, page in enumerate(pdf.pages, start=1):
             try:
                 txt = page.extract_text() or ""
             except Exception as exc:  # noqa: BLE001
                 txt = ""
-                warnings.append(f"page {i} : extraction du texte en échec ({str(exc)[:80]})")
+                warnings.append(f"page {i}: text extraction failed ({str(exc)[:80]})")
             verdict = classify_text_layer(page, txt, ocr)
             if verdict == "accept":
                 pages.append(Page(i, fix_arabic_visual_order(txt)))
                 continue
             if verdict == "review":
-                reason = (ocr.error if ocr else "OCR désactivé") or "OCR indisponible"
+                reason = (ocr.error if ocr else "OCR disabled") or "OCR unavailable"
                 pages.append(Page(i, fix_arabic_visual_order(txt), "text", None,
-                                  f"page image-dominante (scan avec texte parasite) ; {reason} : texte à relire"))
+                                  f"image-dominant page (scan with stray text); {reason}: text to review"))
                 continue
             # page pauvre → OCR, ou marquage « à relire » explicite
             if ocr is None or not ocr.usable:
-                reason = (ocr.error if ocr else "OCR désactivé") or "OCR indisponible"
-                pages.append(Page(i, txt, "none", None, f"page pauvre ({len(txt.strip())} car.) ; {reason}"))
+                reason = (ocr.error if ocr else "OCR disabled") or "OCR unavailable"
+                pages.append(Page(i, txt, "none", None, f"poor page ({len(txt.strip())} chars); {reason}"))
                 continue
             if on_ocr is not None and ocr_doc is None:
                 on_ocr(i)  # première page lue par OCR : l'état du document passe à « ocr_processing »
@@ -261,15 +261,15 @@ def extract_pdf(path: Path, ocr: OcrEngine | None, on_ocr: Callable[[int], None]
                 image = ocr_doc[i - 1].render(scale=OCR_DPI / 72).to_pil()
                 otext, conf = ocr.read(image)
             except Exception as exc:  # noqa: BLE001
-                pages.append(Page(i, txt, "none", None, f"OCR en échec : {str(exc)[:100]}"))
+                pages.append(Page(i, txt, "none", None, f"OCR failed: {str(exc)[:100]}"))
                 continue
             reasons = []
             if ocr.missing:
-                reasons.append(f"langues OCR manquantes : {', '.join(ocr.missing)}")
+                reasons.append(f"OCR languages missing: {', '.join(ocr.missing)}")
             if conf < OCR_MIN_CONFIDENCE:
-                reasons.append(f"confiance OCR basse ({conf:.0f})")
+                reasons.append(f"low OCR confidence ({conf:.0f})")
             if len(otext) < 20:
-                reasons.append("quasi aucun texte reconnu")
+                reasons.append("almost no text recognized")
             pages.append(Page(i, otext if len(otext) >= len(txt) else txt, "ocr", conf, "; ".join(reasons) or None))
         if ocr_doc is not None:
             ocr_doc.close()
@@ -284,7 +284,7 @@ def extract_docx(path: Path) -> Extraction:
     try:
         d = docx.Document(str(path))
     except Exception as exc:  # noqa: BLE001
-        raise ExtractionError(f"DOCX illisible : {str(exc)[:150]}") from exc
+        raise ExtractionError(f"unreadable DOCX: {str(exc)[:150]}") from exc
     lines: list[str] = []
     from docx.table import Table
     from docx.text.paragraph import Paragraph
@@ -323,11 +323,11 @@ def extract_csv(path: Path) -> Extraction:
     try:
         header = [h.strip() for h in next(reader)]
     except StopIteration as exc:
-        raise ExtractionError("CSV vide") from exc
+        raise ExtractionError("empty CSV") from exc
     rows: list[str] = []
     for i, row in enumerate(reader):
         if i >= MAX_CSV_ROWS:
-            warns.append(f"CSV tronqué à {MAX_CSV_ROWS} lignes")
+            warns.append(f"CSV truncated to {MAX_CSV_ROWS} rows")
             break
         parts = [f"{h or f'col{j + 1}'}: {v.strip()}" for j, (h, v) in enumerate(zip(header, row, strict=False))
                  if v.strip()]

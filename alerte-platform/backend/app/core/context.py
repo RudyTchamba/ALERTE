@@ -32,7 +32,7 @@ class AppContext:
         try:
             return self.services[name]
         except KeyError as exc:
-            raise RuntimeError(f"service '{name}' non enregistré") from exc
+            raise RuntimeError(f"service '{name}' not registered") from exc
 
 
 def get_ctx(request: Request) -> AppContext:

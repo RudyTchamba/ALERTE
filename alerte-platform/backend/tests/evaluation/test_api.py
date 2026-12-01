@@ -89,18 +89,18 @@ def test_t3_not_computed_when_sealed_after_run_or_tampered_or_missing(env):
     ex = env.exercise("EX3")
     seed_ledger(env.ctx, ex, start=dt.datetime.now(dt.UTC) - dt.timedelta(hours=1))  # run AVANT le scellement
     env.gaps.put(env.ws, ex, [make_gap("a")])
-    assert run(env, ex, "T3", scenario_code="NOPE").json()["reason"].startswith("aucune fixture")
-    assert run(env, ex, "T3").json()["reason"].startswith("scénario inconnu")
+    assert run(env, ex, "T3", scenario_code="NOPE").json()["reason"].startswith("no sealed fixture")
+    assert run(env, ex, "T3").json()["reason"].startswith("unknown scenario")
     seal(env, fp("a"), "A")
     late = run(env, ex, "T3", scenario_code="SC1").json()
-    assert late["status"] == "not_computed" and "APRÈS" in late["reason"] and late["value"] is None
+    assert late["status"] == "not_computed" and "AFTER" in late["reason"] and late["value"] is None
     ex2 = env.exercise("EX4")
     seed_ledger(env.ctx, ex2, start=dt.datetime.now(dt.UTC) + dt.timedelta(minutes=5))
     env.gaps.put(env.ws, ex2, [make_gap("a")])
     with session_scope(env.ctx.session_factory) as s:  # altération directe de la base
         s.execute(update(EvalFixture).values(label="falsifié"))
     t = run(env, ex2, "T3", scenario_code="SC1").json()
-    assert t["status"] == "not_computed" and "altérées" in t["reason"]
+    assert t["status"] == "not_computed" and "tampered" in t["reason"]
 
 
 def test_t4_t5_benchmark_negative_control(env):

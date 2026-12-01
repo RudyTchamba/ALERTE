@@ -54,7 +54,7 @@ def test_legacy_archive_imports_through_api_and_open_export_is_refused(client, o
     assert wait_job(client, owner, r.json()["job"]["id"])["status"] == "done"
     imp = client.get(f"{API}/imports/{iid}", headers=owner).json()
     assert imp["status"] == "validated" and imp["report"]["summary"]["documents"] == 9
-    assert any("redistribution inconnue" in w for w in imp["report"]["warnings"])
+    assert any("unknown redistribution" in w for w in imp["report"]["warnings"])
     c = client.post(f"{API}/imports/{iid}/confirm", headers=owner, json={})
     assert c.status_code == 202
     j = wait_job(client, owner, c.json()["job"]["id"])

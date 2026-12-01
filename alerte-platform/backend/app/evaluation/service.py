@@ -65,7 +65,7 @@ def add_questions(ctx: Any, session: Session, workspace_id: str, kb_id: str, row
         q = (r.get("question") or "").strip()
         doc = (r.get("expected_doc_code") or "").strip()
         if not q or not doc:
-            raise Unprocessable("chaque question exige `question` et `expected_doc_code`")
+            raise Unprocessable("each question requires `question` and `expected_doc_code`")
         out.append(EvalQuestion(workspace_id=workspace_id, kb_id=kb_id, question=q, expected_doc_code=doc,
                                 expected_article=(r.get("expected_article") or None), lang=(r.get("lang") or None),
                                 category=(r.get("category") or None)))
@@ -83,12 +83,12 @@ def parse_questions_csv(data: bytes, max_rows: int = 5000) -> list[dict[str, Any
     rd = csv.DictReader(io.StringIO(text), dialect=dialect)
     cols = {(c or "").strip().lower() for c in (rd.fieldnames or [])}
     if not {"question", "expected_doc_code"} <= cols:
-        raise Unprocessable("CSV : colonnes obligatoires `question` et `expected_doc_code`",
+        raise Unprocessable("CSV: required columns `question` and `expected_doc_code`",
                             details={"found": sorted(cols)})
     rows = []
     for i, raw in enumerate(rd):
         if i >= max_rows:
-            raise Unprocessable(f"CSV trop long (> {max_rows} lignes)")
+            raise Unprocessable(f"CSV too long (> {max_rows} rows)")
         rows.append({(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()})
     return rows
 
@@ -112,18 +112,18 @@ def _t1(ctx: Any, session: Session, workspace_id: str, exercise_id: str, kb_ids:
         snap = gaps_port.read_snapshot(ctx, session, exercise_id) or {}
         kb_ids = [k["kb_id"] for k in snap.get("kb", [])]
     if not kb_ids:
-        return not_computed("T1", "aucune base de connaissances indiquée (paramètre kb_id ou snapshot)"), None
+        return not_computed("T1", "no knowledge base specified (kb_id parameter or snapshot)"), None
     qs = [q for kb in kb_ids for q in list_questions(session, workspace_id, kb)]
     if not qs:
-        return not_computed("T1", "aucun jeu de questions pour cette base de connaissances", kb_ids=kb_ids), None
+        return not_computed("T1", "no question set for this knowledge base", kb_ids=kb_ids), None
     search, kn = ctx.services.get("search"), ctx.services.get("knowledge")
     if search is None or kn is None:
-        return not_computed("T1", "service de recherche indisponible", kb_ids=kb_ids), None
+        return not_computed("T1", "search service unavailable", kb_ids=kb_ids), None
     versions = kn.published_document_version_ids(session, workspace_id, set(kb_ids))
     scope = SearchScope(workspace_id=workspace_id, kb_ids=frozenset(kb_ids), document_version_ids=frozenset(versions),
                         purpose="eval")
     if scope.is_empty:
-        return not_computed("T1", "aucun document publié dans la portée de ces bases", kb_ids=kb_ids), None
+        return not_computed("T1", "no published document in the scope of these bases", kb_ids=kb_ids), None
 
     def do_search(q: dict[str, Any]) -> list[dict[str, Any]]:
         return [{"doc_code": h.doc_code, "article": h.article, "chunk_id": h.chunk_id}
@@ -142,18 +142,18 @@ def _t3(ctx: Any, session: Session, workspace_id: str, exercise_id: str, scenari
         snap = gaps_port.read_snapshot(ctx, session, exercise_id) or {}
         scenario_code = (snap.get("scenario") or {}).get("code")
     if not scenario_code:
-        return not_computed("T3", "scénario inconnu (paramètre scenario_code ou snapshot requis)")
+        return not_computed("T3", "unknown scenario (scenario_code parameter or snapshot required)")
     fxs = list_fixtures(session, workspace_id, scenario_code)
     if not fxs:
-        return not_computed("T3", "aucune fixture scellée pour ce scénario", scenario_code=scenario_code)
+        return not_computed("T3", "no sealed fixture for this scenario", scenario_code=scenario_code)
     bad = [f.id for f in fxs if not seal_ok(f)]
     if bad:
-        return not_computed("T3", "fixtures altérées après scellement (SHA-256 invalide) : résultat non fiable",
+        return not_computed("T3", "fixtures tampered with after sealing (invalid SHA-256): result unreliable",
                             scenario_code=scenario_code, tampered_fixture_ids=bad)
     start = min((metrics._dt(e["real_time"]) for e in events), default=None)
     late = [f.id for f in fxs if start is not None and as_utc(f.sealed_at) > start]
     if late:
-        return not_computed("T3", "fixtures scellées APRÈS le début de l'exercice : indépendance non démontrée",
+        return not_computed("T3", "fixtures sealed AFTER the exercise started: independence not demonstrated",
                             scenario_code=scenario_code, late_fixture_ids=late)
     res = metrics.t3_expected_gaps([{"expected_gap_key": f.expected_gap_key, "label": f.label} for f in fxs], gaps)
     res.update(scenario_code=scenario_code, sealed_sha256=[f.sealed_sha256 for f in fxs],
@@ -165,7 +165,7 @@ def run_metric(ctx: Any, session: Session, workspace_id: str, exercise_id: str, 
                scenario_code: str | None = None, clone_ids: list[str] | None = None, benchmark_set_id: str | None = None,
                max_gaps: int = 0, guard: Any = None) -> dict[str, Any]:
     if metric not in METRICS:
-        raise Unprocessable(f"métrique inconnue : {metric}", details={"allowed": list(METRICS)})
+        raise Unprocessable(f"unknown metric: {metric}", details={"allowed": list(METRICS)})
     kb_for_run: str | None = None
     if metric == "T2":
         res = compute_t2(session, exercise_id)
@@ -179,13 +179,13 @@ def run_metric(ctx: Any, session: Session, workspace_id: str, exercise_id: str, 
             for i in ids:
                 guard(i)
         if len(ids) < 3 or not gaps_port.gaps_available(ctx):
-            res = not_computed("T5", f"au moins 3 exercices clonés requis ({len(ids)} fourni(s))" if len(ids) < 3
-                               else "service des lacunes indisponible", exercises=ids)
+            res = not_computed("T5", f"at least 3 cloned exercises required ({len(ids)} provided)" if len(ids) < 3
+                               else "gaps service unavailable", exercises=ids)
         else:
             res = metrics.t5_stability({i: gaps_port.read_gaps(ctx, session, workspace_id, i) for i in ids})
     else:
         if not gaps_port.gaps_available(ctx):
-            res = not_computed(metric, "service des lacunes indisponible")
+            res = not_computed(metric, "gaps service unavailable")
         else:
             gaps = gaps_port.read_gaps(ctx, session, workspace_id, exercise_id)
             if metric == "T3":
@@ -196,7 +196,7 @@ def run_metric(ctx: Any, session: Session, workspace_id: str, exercise_id: str, 
                 bset = session.scalar(select(BenchmarkSet).where(BenchmarkSet.id == (benchmark_set_id or ""),
                                                                  BenchmarkSet.workspace_id == workspace_id))
                 if bset is None:
-                    raise NotFound("ensemble de référence introuvable")
+                    raise NotFound("reference set not found")
                 items = [{"label": i.label, "fingerprint": i.fingerprint} for i in session.scalars(
                     select(BenchmarkItem).where(BenchmarkItem.set_id == bset.id))]
                 res = metrics.benchmark_match(items, gaps)
@@ -215,7 +215,7 @@ def latest_metrics(session: Session, workspace_id: str, exercise_id: str) -> dic
         run = session.scalar(select(EvalRun).where(EvalRun.workspace_id == workspace_id, EvalRun.exercise_id == exercise_id,
                                                    EvalRun.metric == m).order_by(EvalRun.run_at.desc(), EvalRun.id.desc()))
         out[m] = ({**run.result, "run_id": run.id, "run_at": run.run_at.isoformat()} if run
-                  else not_computed(m, "non exécuté"))
+                  else not_computed(m, "not run"))
     return out
 
 
@@ -235,7 +235,7 @@ def create_benchmark(session: Session, workspace_id: str, name: str, source: str
 def add_benchmark_items(session: Session, workspace_id: str, set_id: str, items: list[dict[str, Any]]) -> list[BenchmarkItem]:
     b = session.scalar(select(BenchmarkSet).where(BenchmarkSet.id == set_id, BenchmarkSet.workspace_id == workspace_id))
     if b is None:
-        raise NotFound("ensemble de référence introuvable")
+        raise NotFound("reference set not found")
     rows = [BenchmarkItem(set_id=b.id, label=i["label"], description=i.get("description"), domain=i.get("domain"),
                           fingerprint=i.get("fingerprint")) for i in items]
     session.add_all(rows)
@@ -249,16 +249,16 @@ def put_assessments(session: Session, workspace_id: str, exercise_id: str, answe
     for a in answers:
         crit = session.get(RubricCriterion, a["criterion_id"])
         if crit is None:
-            raise Unprocessable(f"critère inconnu : {a['criterion_id']}")
+            raise Unprocessable(f"unknown criterion: {a['criterion_id']}")
         if a["answer"] not in ANSWERS:
-            raise Unprocessable(f"réponse invalide : {a['answer']}", details={"allowed": list(ANSWERS)})
+            raise Unprocessable(f"invalid answer: {a['answer']}", details={"allowed": list(ANSWERS)})
         ev = a.get("evidence") or []
         for e in ev:
             if e.get("kind") not in EVIDENCE_KINDS:
-                raise Unprocessable("type de preuve invalide (les lacunes ne peuvent pas servir de preuve : indépendance)",
+                raise Unprocessable("invalid evidence type (gaps cannot serve as evidence: independence)",
                                     details={"allowed": list(EVIDENCE_KINDS)})
         if a["answer"] != "not_assessed" and not ev and not (a.get("note") or "").strip():
-            raise Unprocessable(f"critère {crit.id} : une réponse oui/partiel/non exige une preuve ou une note")
+            raise Unprocessable(f"criterion {crit.id}: a yes/partial/no answer requires evidence or a note")
         row = session.scalar(select(Assessment).where(Assessment.exercise_id == exercise_id,
                                                       Assessment.criterion_id == crit.id))
         if row is None:

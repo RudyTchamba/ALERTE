@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Génère le « pack Rising Waters » au format de la plateforme, à partir des données du prototype `alerte/data/` (lecture seule).
+"""Generates the "Rising Waters pack" in the platform format, from the prototype data `alerte/data/` (read-only).
 
     python scripts/rising_waters_pack.py            # écrit ../demo/rising-waters/
 
@@ -130,11 +130,11 @@ def load_new_mandates(country: str, action_codes: set[str]) -> dict | None:
     for m in data["mandates"]:
         for src in m.get("sources") or []:
             if src["document"] not in codes:
-                problems.append(f"{m['ref']} : source {src['document']!r} absente de la nouvelle base")
+                problems.append(f"{m['ref']}: source {src['document']!r} missing from the new base")
         if m["action"] not in action_codes:
-            problems.append(f"{m['ref']} : action {m['action']!r} absente du catalogue d'actions")
+            problems.append(f"{m['ref']}: action {m['action']!r} missing from the action catalogue")
     if problems:
-        sys.exit(f"{f.name} incohérent avec la nouvelle base :\n  " + "\n  ".join(problems))
+        sys.exit(f"{f.name} inconsistent with the new base:\n  " + "\n  ".join(problems))
     return data
 
 
@@ -204,14 +204,14 @@ def build_setup(country: str, mandates: dict | None = None) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(OUT))
-    ap.add_argument("--legacy", default=None, help="dossier `alerte/` du prototype (défaut : ALERTE_LEGACY_DIR, ./alerte ou ../alerte)")
+    ap.add_argument("--legacy", default=None, help="prototype `alerte/` folder (default: ALERTE_LEGACY_DIR, ./alerte or ../alerte)")
     args = ap.parse_args()
     global LEGACY
     if args.legacy:
         LEGACY = Path(args.legacy) / "data"
     if not (LEGACY / "scenarios").is_dir():
-        sys.exit("dossier `alerte/data/scenarios` introuvable : indiquez --legacy <chemin du dossier alerte/> (ou ALERTE_LEGACY_DIR). "
-                 "Le pack déjà généré reste dans demo/rising-waters/ et suffit pour suivre le guide.")
+        sys.exit("folder `alerte/data/scenarios` not found: give --legacy <path of the alerte/ folder> (or ALERTE_LEGACY_DIR). "
+                 "The already generated pack stays in demo/rising-waters/ and is enough to follow the guide.")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)  # les fichiers existants sont REMPLACÉS un à un (jamais supprimés avant génération)
     expected = {}
@@ -229,10 +229,10 @@ def main() -> int:
         (out / f"setup-{cc.lower()}.json").write_text(json.dumps(build_setup(cc, new_mandates), ensure_ascii=False, indent=2), encoding="utf-8")
         target = out / f"mandats-{cc.lower()}.csv"
         if new_mandates is None:
-            print(f"AVERTISSEMENT {cc} : aucun registre de mandats dans la nouvelle base (knowledge_bases/curation/mandates.{cc}.json) -> "
-                  f"{target.name} NON généré (aucun repli sur l'ancien prototype).")
+            print(f"WARNING {cc}: no mandate registry in the new base (knowledge_bases/curation/mandates.{cc}.json) -> "
+                  f"{target.name} NOT generated (no fallback to the old prototype).")
             if target.exists():
-                print(f"  {target.name} est déjà présent : il date d'une génération précédente depuis l'ANCIEN prototype ; ne l'importez pas.")
+                print(f"  {target.name} is already present: it dates from a previous generation from the OLD prototype; do not import it.")
         else:
             with target.open("w", encoding="utf-8", newline="") as fh:
                 wr = csv.DictWriter(fh, fieldnames=MANDATE_COLS, lineterminator="\n")
@@ -249,16 +249,9 @@ def main() -> int:
     (out / "lacunes-attendues.PRIVE.json").write_text(json.dumps(
         {"avertissement": "PRIVÉ : à ne JAMAIS importer dans un scénario ni montrer aux agents (évaluation T3 uniquement).", **expected},
         ensure_ascii=False, indent=2), encoding="utf-8")
-    (out / "README.md").write_text(
-        "# Pack Rising Waters (généré)\n\nGénéré par `backend/scripts/rising_waters_pack.py` : mandats depuis la NOUVELLE base (`knowledge_bases/curation/`), scénarios depuis `alerte/data/` (prototype, lecture seule).\n"
-        "Toutes les situations sont **fictives**. Voir `docs/runbooks/guide-test-complet-interface.md`.\n\n"
-        "| Fichier | Usage |\n|---|---|\n| `actions.csv` | **Catalogue d'actions : à importer EN PREMIER** (Pays et institutions → Registre des mandats → Catalogue d'actions → Importer un CSV) |\n| `*.alerte-scenario.yaml` | Scénarios (écran Scénarios → Importer un YAML) |\n"
-        "| `mandats-*.csv` | Registre de mandats de la nouvelle base, sources `CM-xx` (Pays et institutions → Mandats → Importer un CSV) |\n"
-        "| `setup-*.json` | Pays, institutions, actions et agents (script `seed_rising_waters.py`) |\n"
-        "| `lacunes-attendues.PRIVE.json` | Lacunes visées par l'auteur ; **ne jamais importer dans le scénario** |\n", encoding="utf-8")
-    print("pack écrit dans", out)
+    print("pack written to", out)
     for p in sorted(out.iterdir()):
-        print(" ", p.name, p.stat().st_size, "octets")
+        print(" ", p.name, p.stat().st_size, "bytes")
     return 0
 
 

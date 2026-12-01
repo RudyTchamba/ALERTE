@@ -81,7 +81,7 @@ class AgentsService:
                 {"provider": "openai_compat", "max_tokens": max_tokens}, self._ctx.settings, blobs=self._ctx.blobs)
             return prov.complete(messages, schema=schema, temperature=0.0, max_tokens=max_tokens)
         except ProviderUnavailable as exc:
-            raise AppError(f"modèle indisponible : {exc}", code="reform.model_unavailable", status_code=503) from exc
+            raise AppError(f"model unavailable: {exc}", code="reform.model_unavailable", status_code=503) from exc
 
     @property
     def citation_checker(self) -> CitationChecker:

@@ -54,9 +54,9 @@ class GapEngine:
             row = session.execute(text("SELECT payload, payload_sha256 FROM exercise_snapshot WHERE exercise_id = :e"),
                                   {"e": exercise_id}).first()
         except Exception as exc:
-            raise NotFound("snapshot d'exercice introuvable") from exc
+            raise NotFound("exercise snapshot not found") from exc
         if row is None:
-            raise NotFound("snapshot d'exercice introuvable")
+            raise NotFound("exercise snapshot not found")
         payload = json.loads(row[0]) if isinstance(row[0], (str, bytes)) else row[0]
         return payload, row[1]
 
@@ -79,11 +79,11 @@ class GapEngine:
         Engagement : `commitment_sha256` déclaré vs recalculé ; `match` / `mismatch` / `absent` (jamais bloquant)."""
         snap_ev = next((e["payload"] for e in reversed(events) if e["type"] == "SNAPSHOT"), {})
         if stored_sha and stored_sha != canonical_sha256(snapshot):
-            raise Conflict("le snapshot a été modifié après le lancement (payload_sha256 incohérent)",
+            raise Conflict("the snapshot was modified after launch (payload_sha256 mismatch)",
                            code="gap.snapshot_integrity_failed")
         declared_snap = snap_ev.get("snapshot_sha256")
         if declared_snap and declared_snap != snapshot_hash(snapshot):
-            raise Conflict("le snapshot a été modifié après le lancement (snapshot_sha256 incohérent)",
+            raise Conflict("the snapshot was modified after launch (snapshot_sha256 mismatch)",
                            code="gap.snapshot_integrity_failed")
         declared = snapshot.get("commitment_sha256") or (snapshot.get("exercise") or {}).get("commitment_sha256") \
             or snap_ev.get("commitment_sha256")
@@ -216,7 +216,7 @@ class GapEngine:
             if c.strong_hit:
                 c.artifact = self._is_artifact(c, res, snapshot, events)
                 if c.artifact:
-                    c.note("document pertinent présent dans la portée du siège mais non récupéré (artefact de retrieval)")
+                    c.note("relevant document present in the seat's scope but not retrieved (retrieval artefact)")
             finalize(c)
 
     @staticmethod

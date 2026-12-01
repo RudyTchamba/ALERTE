@@ -21,8 +21,8 @@ from .schemas import ActionCreate, ActionUpdate, MandateCreate, MandateUpdate, S
 ChunkResolver = Callable[[Session, str], "dict[str, Any] | None"]
 _chunk_resolver: ChunkResolver | None = None
 REGISTRY_STATES = ("unreviewed", "partial", "reviewed_complete")
-PRESENTATION = {"referential": "attente documentée", "scenario_author": "attente fixée par le concepteur du scénario",
-                "agent_proposed": "proposée par un agent (non vérifiée)"}
+PRESENTATION = {"referential": "documented expectation", "scenario_author": "expectation set by the scenario designer",
+                "agent_proposed": "proposed by an agent (unverified)"}
 
 
 def set_chunk_resolver(fn: ChunkResolver | None) -> None:
@@ -42,14 +42,14 @@ def _resolve_chunk(session: Session, chunk_id: str) -> dict[str, Any] | None:
 # --------------------------------------------------------------------------- actions
 def _check_action(derivation: str, justification: str | None) -> None:
     if derivation in ("scenario_author", "agent_proposed") and not (justification or "").strip():
-        raise Unprocessable("une justification est obligatoire pour une action dérivée de l'auteur ou d'un agent",
+        raise Unprocessable("a justification is required for an action derived from the author or an agent",
                             code="action.justification_required")
 
 
 def action_dict(a: ActionItem) -> dict[str, Any]:
     pres = PRESENTATION[a.derivation]
     if a.derivation == "referential" and not (a.reference_note or "").strip():
-        pres = "référentiel (référence à citer)"
+        pres = "referential (reference to cite)"
     return {"id": a.id, "code": a.code, "label": a.label, "domain": a.domain, "derivation": a.derivation,
             "justification": a.justification, "reference_note": a.reference_note, "presentation": pres}
 
@@ -57,14 +57,14 @@ def action_dict(a: ActionItem) -> dict[str, Any]:
 def _get_action(session: Session, workspace_id: str, action_id: str) -> ActionItem:
     row = session.scalar(select(ActionItem).where(ActionItem.id == action_id, ActionItem.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("action introuvable")
+        raise NotFound("action not found")
     return row
 
 
 def create_action(session: Session, workspace_id: str, data: ActionCreate) -> ActionItem:
     _check_action(data.derivation, data.justification)
     if action_exists(session, workspace_id, data.code):
-        raise Conflict("une action de ce code existe déjà", code="action.duplicate")
+        raise Conflict("an action with this code already exists", code="action.duplicate")
     row = ActionItem(workspace_id=workspace_id, **data.model_dump())
     session.add(row)
     session.flush()
@@ -119,11 +119,11 @@ def _norm(s: str) -> str:
 def _make_source(session: Session, mandate_id: str, data: SourceIn) -> MandateSource:
     chunk = _resolve_chunk(session, data.chunk_id)
     if chunk is None:
-        raise Unprocessable("la source ne résout vers aucun chunk réel", code="mandate.source_unresolved",
+        raise Unprocessable("the source does not resolve to any real chunk", code="mandate.source_unresolved",
                             details={"chunk_id": data.chunk_id})
     dv = chunk.get("document_version_id")
     if dv and dv != data.document_version_id:
-        raise Unprocessable("le chunk n'appartient pas à la version de document indiquée",
+        raise Unprocessable("the chunk does not belong to the indicated document version",
                             code="mandate.source_mismatch", details={"chunk_id": data.chunk_id})
     found = None
     if data.quote and chunk.get("text"):
@@ -137,7 +137,7 @@ def _make_source(session: Session, mandate_id: str, data: SourceIn) -> MandateSo
 def _get(session: Session, workspace_id: str, mandate_id: str) -> Mandate:
     row = session.scalar(select(Mandate).where(Mandate.id == mandate_id, Mandate.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("mandat introuvable")
+        raise NotFound("mandate not found")
     return row
 
 
@@ -145,7 +145,7 @@ def _check_refs(session: Session, workspace_id: str, data: dict[str, Any]) -> No
     if data.get("institution_id"):
         ws_service.get_institution(session, workspace_id, data["institution_id"])  # 404 si autre espace
     if data.get("action_code") is not None and not action_exists(session, workspace_id, data["action_code"]):
-        raise Unprocessable("action absente du catalogue", code="mandate.unknown_action",
+        raise Unprocessable("action missing from the catalogue", code="mandate.unknown_action",
                             details={"action_code": data["action_code"]})
     for k in ("depends_on_id", "conflicts_with_id"):
         if data.get(k):
@@ -172,7 +172,7 @@ def add_source(session: Session, workspace_id: str, mandate_id: str, data: Sourc
     m = _get(session, workspace_id, mandate_id)
     if any(x.chunk_id == data.chunk_id for x in _sources(session, m.id)):
         # un double clic ou un nouvel essai après une réponse perdue ne doit pas lier deux fois le même passage au même mandat
-        raise Conflict("ce passage est déjà une source de ce mandat", code="mandate.source_duplicate",
+        raise Conflict("this passage is already a source of this mandate", code="mandate.source_duplicate",
                        details={"chunk_id": data.chunk_id})
     src = _make_source(session, m.id, data)
     session.add(src)
@@ -186,7 +186,7 @@ def remove_source(session: Session, workspace_id: str, mandate_id: str, source_i
     m = _get(session, workspace_id, mandate_id)
     src = session.scalar(select(MandateSource).where(MandateSource.id == source_id, MandateSource.mandate_id == m.id))
     if src is None:
-        raise NotFound("source introuvable")
+        raise NotFound("source not found")
     session.delete(src)
     _log(session, workspace_id, m.id, _actor(principal), "update", m.validation, m.validation,
          changes={"source_removed": src.chunk_id})
@@ -227,7 +227,7 @@ def list_mandates(session: Session, workspace_id: str, *, institution_id: str | 
 def delete_mandate(session: Session, workspace_id: str, mandate_id: str) -> None:
     row = _get(session, workspace_id, mandate_id)
     if row.validation == "validated":
-        raise Conflict("un mandat validé ne se supprime pas : le rejeter", code="mandate.delete_validated")
+        raise Conflict("a validated mandate cannot be deleted: reject it instead", code="mandate.delete_validated")
     for ref in session.scalars(select(Mandate).where(Mandate.workspace_id == workspace_id).where(
             (Mandate.depends_on_id == row.id) | (Mandate.conflicts_with_id == row.id))):
         ref.depends_on_id = None if ref.depends_on_id == row.id else ref.depends_on_id
@@ -242,13 +242,13 @@ def delete_mandate(session: Session, workspace_id: str, mandate_id: str) -> None
 def source_status(session: Session, mandate: Mandate, sources: list[MandateSource] | None = None) -> tuple[bool, str | None]:
     """(actif ?, raison d'inactivité)."""
     if mandate.validation != "validated":
-        return False, f"mandat {mandate.validation}"
+        return False, f"mandate {mandate.validation}"
     srcs = sources if sources is not None else _sources(session, mandate.id)
     if not srcs:
-        return False, "aucune source"
+        return False, "no source"
     if any(_resolve_chunk(session, s.chunk_id) is not None for s in srcs):
         return True, None
-    return False, "source introuvable (chunk non résolu)"
+    return False, "source not found (unresolved chunk)"
 
 
 def validate_mandate(session: Session, workspace_id: str, mandate_id: str, principal: Any = None, *, note: str | None = None,
@@ -258,7 +258,7 @@ def validate_mandate(session: Session, workspace_id: str, mandate_id: str, princ
         update_mandate(session, workspace_id, mandate_id, corrections, principal, action="correct")
     srcs = _sources(session, row.id)
     if not any(_resolve_chunk(session, s.chunk_id) is not None for s in srcs):
-        raise Unprocessable("validation impossible : aucune source ne résout vers un chunk réel",
+        raise Unprocessable("cannot validate: no source resolves to a real chunk",
                             code="mandate.validate.no_source")
     frm = row.validation
     row.validation = "validated"
@@ -270,7 +270,7 @@ def validate_mandate(session: Session, workspace_id: str, mandate_id: str, princ
 def reject_mandate(session: Session, workspace_id: str, mandate_id: str, principal: Any = None, *, note: str) -> Mandate:
     row = _get(session, workspace_id, mandate_id)
     if not (note or "").strip():
-        raise Unprocessable("motif de rejet obligatoire", code="mandate.reject.reason_required")
+        raise Unprocessable("rejection reason required", code="mandate.reject.reason_required")
     frm = row.validation
     row.validation = "rejected"
     _log(session, workspace_id, row.id, _actor(principal), "reject", frm, "rejected", note)
@@ -295,7 +295,7 @@ def set_registry_review(session: Session, workspace_id: str, institution_id: str
                         note: str | None = None) -> RegistryReview:
     ws_service.get_institution(session, workspace_id, institution_id)
     if status not in REGISTRY_STATES:
-        raise Unprocessable("état de registre inconnu", code="registry.invalid_status")
+        raise Unprocessable("unknown registry state", code="registry.invalid_status")
     row = session.scalar(select(RegistryReview).where(RegistryReview.workspace_id == workspace_id,
                                                       RegistryReview.institution_id == institution_id))
     if row is None:

@@ -60,9 +60,9 @@ EXPECTED = [
 ap = argparse.ArgumentParser()
 ap.add_argument("--token", required=True)
 ap.add_argument("--api", default="http://localhost:8000")
-ap.add_argument("--rerun", action="store_true", help="rejoue l'exercice Cameroun (IA) et compare ses lacunes à --ref")
-ap.add_argument("--ref", default="EX-019", help="exercice de référence (sièges copiés, lacunes comparées)")
-ap.add_argument("--title", default="Crue de l'Extrême-Nord — corpus corrigé (IA)", help="titre du nouvel exercice")
+ap.add_argument("--rerun", action="store_true", help="replay the Cameroon exercise (AI) and compare its gaps with --ref")
+ap.add_argument("--ref", default="EX-019", help="reference exercise (seats copied, gaps compared)")
+ap.add_argument("--title", default="Crue de l'Extrême-Nord — corpus corrigé (IA)", help="title of the new exercise")
 a = ap.parse_args()
 c = httpx.Client(base_url=a.api.rstrip("/") + "/api/v1", headers={"Authorization": f"Bearer {a.token}"}, timeout=120)
 
@@ -86,7 +86,7 @@ def wait(job_id: str, timeout: int = 1800) -> dict:
 
 kb = next(k for k in call("GET", "/knowledge-bases") if k["name"] == KB_NAME)
 docs = {d["code"]: d for d in call("GET", f"/knowledge-bases/{kb['id']}/documents", params={"limit": 200})["items"]}
-print(f"base {kb['name']} : {len(docs)} documents")
+print(f"base {kb['name']}: {len(docs)} documents")
 
 # 1. Le vrai décret 98/031 en nouvelle version de DOC-0006 (une seule fois)
 d6 = docs["DOC-0006"]
@@ -95,19 +95,19 @@ latest = max(first, key=lambda v: v["version_no"]) if isinstance(first, list) el
 chunks = call("GET", f"/documents/{d6['id']}/versions/{latest['version_no']}/chunks", params={"limit": 3}) if latest else None
 items = chunks.get("items", chunks) if isinstance(chunks, dict) else (chunks or [])
 if items and "98/031" in (items[0].get("text") or "")[:300]:
-    print("DOC-0006 : le vrai décret est déjà la version courante")
+    print("DOC-0006: the real decree is already the current version")
 else:
     with DECREE.open("rb") as fh:
         up = call("POST", f"/documents/{d6['id']}/versions", files={"file": (DECREE.name, fh, "application/pdf")},
                   data={"note": "Correction : la version 1 contenait le rapport IDNDR (mauvais fichier du prototype)"})
     j = wait(up["job"]["id"])
-    print("DOC-0006 : nouvelle version", up["version"]["version_no"], "->", j["status"], j.get("error") or "")
+    print("DOC-0006: new version", up["version"]["version_no"], "->", j["status"], j.get("error") or "")
 
 # 2. Métadonnées
 for code, meta in META.items():
     if code in docs:
         call("PATCH", f"/documents/{docs[code]['id']}", json=meta)
-print(f"métadonnées corrigées : {len(META)} documents")
+print(f"metadata corrected: {len(META)} documents")
 
 # 3. Documents attendus (idempotent : par titre)
 have = {e["title"] for e in call("GET", f"/knowledge-bases/{kb['id']}/expected")["items"]}
@@ -118,14 +118,14 @@ for title, cit, code in EXPECTED:
     if code and code in docs:
         body["matched_document_id"] = docs[code]["id"]
     call("POST", f"/knowledge-bases/{kb['id']}/expected", json=body)
-print(f"documents attendus : {len(EXPECTED)} ({sum(1 for e in EXPECTED if e[2])} présents)")
+print(f"expected documents: {len(EXPECTED)} ({sum(1 for e in EXPECTED if e[2])} present)")
 
 # 4. Publication
 pub = call("POST", f"/knowledge-bases/{kb['id']}/publish", json={"note": "Corrections : décret 98/031, titres, fiabilité, licences"},
            ok=(200, 201, 202, 409))
-print("publication :", (pub or {}).get("version_no") or (pub or {}).get("error", {}).get("code") or pub)
+print("publication:", (pub or {}).get("version_no") or (pub or {}).get("error", {}).get("code") or pub)
 ov = call("GET", f"/knowledge-bases/{kb['id']}")
-print("couverture :", (ov.get("overview") or {}).get("coverage"))
+print("coverage:", (ov.get("overview") or {}).get("coverage"))
 
 if not a.rerun:
     sys.exit(0)
@@ -141,14 +141,14 @@ ex = call("POST", "/exercises", json={"scenario_id": ref["scenario_id"], "ai_mod
 call("PUT", f"/exercises/{ex['id']}/seats", json={"seats": seats})
 call("POST", f"/exercises/{ex['id']}/ready")
 call("POST", f"/exercises/{ex['id']}/commands", json={"kind": "start"})
-print("exercice", ex["code"], "lancé")
+print("exercise", ex["code"], "started")
 t0 = time.time()
 while time.time() - t0 < 3600:
     st = call("GET", f"/exercises/{ex['id']}")["state"]
     if st in ("completed", "stopped", "interrupted"):
         break
     time.sleep(10)
-print("état final :", st, f"({time.time() - t0:.0f} s)")
+print("final state:", st, f"({time.time() - t0:.0f} s)")
 call("POST", f"/exercises/{ex['id']}/detect-gaps")
 
 
@@ -157,10 +157,10 @@ def gap_set(eid: str) -> dict[str, str]:
 
 
 before, after = gap_set(ref["id"]), gap_set(ex["id"])
-print(f"\nlacunes {a.ref} : {len(before)} | {ex['code']} : {len(after)}")
+print(f"\ngaps {a.ref}: {len(before)} | {ex['code']}: {len(after)}")
 for t in sorted(set(before) - set(after)):
-    print("  disparue :", t)
+    print("  disappeared:", t)
 for t in sorted(set(after) - set(before)):
-    print("  nouvelle :", t)
+    print("  new:", t)
 for t in sorted(set(before) & set(after)):
-    print("  confirmée:", t)
+    print("  confirmed:", t)
