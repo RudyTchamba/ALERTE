@@ -1,182 +1,84 @@
-# ALERTE — Practising the crisis before it happens
+# ALERTE: practising the crisis before it happens
 
-> **AI for Good Sandbox Hackathon — United Arab Emirates 2026 (ITU)**
-> A crisis drill played by AI agents that stand in for a country's real institutions. They act only within their legal mandates, cite the article behind every decision, and reveal the **policy gaps** (missing, unclear or conflicting rules) **before** a real disaster does.
+> **AI for Good Sandbox Hackathon, United Arab Emirates 2026 (ITU)**
+> ALERTE runs a crisis drill in which AI agents stand in for a country's institutions. Each agent may act only within its documented legal mandate and must cite the text behind each decision. The drill exposes **policy gaps** (missing, unclear or conflicting rules) before a real disaster does.
 
-| | |
-|---|---|
-| **Team** | **RAGnarok** |
-| **Team leader** | Joyce Gloria Leumen Mbakop |
-| **Team members** | Joyce Gloria Leumen Mbakop · Balekamen Babatack Landry · Tchaptche Itiel Rudy Tchamba |
-| **Repository** | https://github.com/RudyTchamba/ALERTE |
-| **Code** | [`alerte-platform/`](alerte-platform/) (FastAPI backend + React frontend) |
-| **Technical documentation** | [`alerte-platform/README.md`](alerte-platform/README.md) (French) · [architecture dossier](alerte-platform/docs/architecture/README.md) |
-| **Knowledge base** | real national corpus, exportable as a portable archive (see [Knowledge base](#4-how-alerte-meets-the-five-evaluation-criteria)) |
-
-All scenarios are **fictional** and say so on every screen. ALERTE is not a forecasting model, not a real alert system and not a chatbot.
-
----
+All scenarios are **fictional** and are labelled as such. ALERTE is not a forecasting model, not a real alerting system and not a chatbot.
 
 ## Contents
 
-1. [The problem](#1-the-problem)
-2. [Our solution, and how it closes the gaps of existing solutions](#2-our-solution)
-3. [What role does AI play?](#3-what-role-does-ai-play)
-4. [How ALERTE meets the five evaluation criteria](#4-how-alerte-meets-the-five-evaluation-criteria)
-5. [Use case requirements, per Y.3172 node](#5-use-case-requirements-per-itu-t-y3172-node)
-6. [Mapping with ITU-T Y.3172, AI Readiness 2.0 and domain policies](#6-mapping-with-itu-t-y3172-ai-readiness-report-20-and-domain-policies)
-7. [Error scenarios and measured results](#7-error-scenarios-and-measured-results)
-8. [Policy gaps and standards gaps](#8-policy-gaps-and-standards-gaps)
-9. [The demo in three minutes](#9-the-demo-in-three-minutes)
-10. [Architecture](#10-architecture)
-11. [Quick start](#11-quick-start)
-12. [Validation status and known limits](#12-validation-status-and-known-limits)
-13. [Licence and attribution](#13-licence-and-attribution)
+1. [Where to start](#where-to-start)
+2. [The problem and the objective](#the-problem-and-the-objective)
+3. [How ALERTE works](#how-alerte-works)
+4. [Main capabilities](#main-capabilities)
+5. [Architecture and technologies](#architecture-and-technologies)
+6. [Repository structure](#repository-structure)
+7. [Knowledge Base](#knowledge-base)
+8. [Architecture documentation](#architecture-documentation)
+9. [Known limitations](#known-limitations)
+10. [Team](#team)
+11. [Licence and attribution](#licence-and-attribution)
 
----
+## Where to start
 
-## 1. The problem
+| I want to | Go to |
+|---|---|
+| Install, configure and start the backend | [`alerte-platform/backend/README.md`](alerte-platform/backend/README.md) |
+| Install, configure and start the frontend | [`alerte-platform/frontend/README.md`](alerte-platform/frontend/README.md) |
+| Test the application once it is installed | [`alerte-platform/docs/ALERTE_TESTING_GUIDE.md`](alerte-platform/docs/ALERTE_TESTING_GUIDE.md) |
+| Understand the design | [`alerte-platform/docs/architecture/00-index.md`](alerte-platform/docs/architecture/00-index.md) |
 
-Forecasts fail, even in well-equipped countries. In April 2024 the UAE recorded its heaviest rainfall since records began in 1949. In 2024, floods in Cameroon's Far North affected about 410,000 people, flooded 262 schools and 65 health centres, and were followed by cholera. The UN **Early Warnings for All** initiative aims at universal coverage by 2027, and AI is entering the alert chain (forecasting, targeting, drafting and translating messages).
+```bash
+git clone <repository-url>
+```
 
-When a warning system errs — traditional or AI — the forecast is no longer the problem. What matters is how fast institutions respond and **what the law allows them to do**. And this is where the rules are often unclear:
+The code described here is on branch `Rudy` until it is merged into `main`.
 
-* Who may order the phone operators to alert everyone, if the official warning never arrived?
+ALERTE has been run on Ubuntu (developer machine) and Ubuntu 22.04 (demonstration instance). The macOS and Windows steps follow each tool's documentation and the Windows handling in `scripts/setup.py` and `scripts/dev.py`; they have not been run by the team.
+
+**Language.** The interface is in English by default and can be switched to French with the language selector. Operational data and corpora stay in their original language: most Cameroon legal texts are in French, and the Cameroon scenario exists in French and in English. The application does not machine-translate them.
+
+## The problem and the objective
+
+Forecasts fail, even in well-equipped countries. The UN *Early Warnings for All* initiative aims at universal coverage by 2027, and AI is entering the alert chain: forecasting, targeting, drafting and translating messages.
+
+When a warning system errs, the forecast is no longer the issue. What matters is how fast institutions respond and **what the law allows them to do**. Those rules are often unclear:
+
+* Who may order the telecom operators to alert everyone if the official warning never arrived?
 * Who must check an AI-drafted message before it is sent?
 * Who answers for the harm of a false alarm, or of a missed one?
 
-A false alert in Hawaii (2018) took 38 minutes to correct. A missed alert costs lives. **These missing rules are usually discovered during a real disaster, when it is too late.** ALERTE finds them before — safely, quickly and at low cost.
+Such missing rules are usually found during a real disaster. The objective of ALERTE is to find them beforehand, in a drill that is recorded, citable and replayable, and to hand the candidate gaps to human experts for review.
 
-## 2. Our solution
+## How ALERTE works
 
-ALERTE is a **multi-agent crisis-exercise engine**. Each institution of a country (weather service, civil protection, governor, health ministry, telecom regulator, operators, municipality…) is a **seat** held by an AI agent or by a human.
+Each institution of a country is a **seat**, played by an AI agent or by a human. A run is an **exercise**.
 
-1. **Choose a country.** Its real laws, decrees and plans are ingested into a vectorised knowledge base; its institutions and their documented mandates are registered, each with its source article.
-2. **Events arrive step by step,** each one only to the institutions that would really receive it (uneven, incomplete information; private inboxes).
-3. **Each agent decides within its mandate,** searching only the documents it is granted, and must cite the article behind every decision. Citations are **checked character by character** by deterministic code; an unsupported decision is recorded as *not verified*. When no text covers the situation, the agent must say **"no legal basis found"** instead of inventing one.
-4. **Agents coordinate** on a board (INFO, REQUEST, DECISION, OBJECTION, GAP_FLAG) and can object to each other.
-5. **Gaps are detected by explicit rules (G1–G10)** on the mandate registry, the scenario and the interactions, each with its chain of evidence, then **validated by humans**.
-6. **From gap to fix:** ALERTE drafts a **reform article** for a gap, grounded in cited national texts, anchored in the exercise ledger and **publicly verifiable by QR code**. *What if…?* replays the exercise with the reform applied to check that the gap closes.
-7. **The public's phone rings:** during the drill, any phone that scans a QR code receives a **CAP 1.2 alert (ITU-T X.1303, `status=Exercise`)** — or stays silent, because no institution was legally empowered to alert in time. The delay is measured.
+1. **Choose a country.** Its laws, decrees and plans are ingested into a searchable knowledge base. Its institutions and their mandates are registered.
+2. **Events arrive step by step.** Each event (an *inject*) goes only to the institutions that would receive it. Information is uneven and incomplete.
+3. **Each agent decides within its mandate.** It searches only the knowledge bases it is granted and cites the text behind its decision. Deterministic code then checks that the quoted text exists word for word in the stored passage. A decision whose citation does not resolve is recorded as *not verified*. When no text covers the situation, the agent is instructed to answer "no legal basis found".
+4. **Agents coordinate** through a board with the message types INFO, REQUEST, DECISION, OBJECTION and GAP_FLAG.
+5. **Gaps are detected by explicit rules (G1 to G10)**, each with its chain of evidence, and are meant to be reviewed by humans.
+6. **Everything is written to a SHA-256 hash-chained ledger**, designed to be verified and replayed without calling the model.
 
-Every step is written to a **SHA-256 hash-chained ledger** (tamper-evident) that can be verified and replayed without calling the AI.
+A drill can also produce a **CAP 1.2 public alert** (`status=Exercise`), so that a phone scanning a QR code shows whether, and when, an institution was empowered to alert (not yet run by the team).
 
-**One engine, several countries.** Only the laws and institutions change, so countries can be compared side by side. The current release ships a complete **Cameroon** case (real corpus, 8 institutions, Far North flood of October 2024) and a small fictional demo country.
+**Run modes.** `ai` calls a real model. `scripted` and `cassette` run **without AI**: they check the technical chain and never the quality of a model.
 
-### How ALERTE closes the gaps of existing solutions
+## Main capabilities
 
-| Existing solution | Gap | How ALERTE solves it |
-|---|---|---|
-| Manual tabletop exercises and after-action reviews | Slow, costly, rare; findings rest on memory and opinion; institutions may hide weak points | A full exercise runs in minutes on one laptop; every finding cites the article **or the missing article**; runs are replayable and repeatable; AI agents have no reputation to protect |
-| AI early-warning and EW4All tooling | Focus on forecasting and dissemination technology; do not test who is responsible when the system fails | The warning system fails on cue; agents must decide and justify under their real mandates; the public-alert delay is measured |
-| Generic LLM / legal chatbots | One agent knowing everything; invented articles; no mandates, no uneven information, no audit trail | Private inboxes, mandate-scoped retrieval, deterministic citation check, "no legal basis found" rule, hash-chained ledger |
-| ITU AI Readiness reference simulation | Scores readiness dimensions; legal considerations out of scope; agents assess, they do not play institutions | Plays institutions under their legal mandates, finds gaps by rule, drafts verifiable reforms, and reports a 13-dimension readiness scorecard |
-
-## 3. What role does AI play?
-
-| AI does | Deterministic code does (never the model) |
+| Area | What the application does |
 |---|---|
-| Plays each institution: reads its inbox, searches its granted documents, asks the Legal Adviser, coordinates, decides | Drives the activation loop (≤ 4 steps per activation, one retry, deterministic fallback) |
-| Writes the decision, its rationale and its citations in the exercise language | **Checks every citation** against the stored text (chunk, article, exact quote of ≥ 20 characters) |
-| Drafts a reform article for a confirmed gap | Extracts the quoted text itself, rejects citations that do not resolve, hashes and anchors the draft in the ledger |
-| Multilingual embeddings (BGE-M3) for hybrid search | Scopes retrieval to the agent's granted knowledge bases; detects gaps with rules G1–G10; builds the CAP alert |
+| Knowledge | Ingestion of PDF and other documents with OCR; chunking by article; page, language and validity metadata; immutable versions; hybrid search (SQLite FTS5 plus BGE-M3 vectors in ChromaDB); portable archive export and import signed with Ed25519 |
+| Institutions | Countries, institutions, mandates with source citations, action catalogue, mandate registry |
+| Agents | Mandate-bounded agents with four tools (`search_kb`, `ask_legal`, `post`, `decide`), per-agent model profile, evidence guard, model-call budget per exercise |
+| Scenarios | Time-ordered injects sent to named recipients; YAML import and export |
+| Exercise | Live room, coordination board, decision traces, readiness checks before launch, pause and resume |
+| Gaps | Rules G1 to G10, candidate gaps with evidence, human review, reform drafts, "What if" replay |
+| Audit | Hash-chained ledger, integrity check, replay of what each seat knew, signed anchors |
+| Reports | Versioned reports in MD, JSON, CSV, XLSX and PDF |
 
-**Local and sovereign by design:** the reference setup runs entirely on one machine with open-weight models served by Ollama (`qwen2.5:7b-instruct` for generation, `bge-m3` for embeddings). No national document leaves the country. Any OpenAI-compatible server can be plugged in per agent. The accuracy of the model is not what ALERTE sells: it sells **the method, the traceability and the quality of the gaps**.
-
-## 4. How ALERTE meets the five evaluation criteria
-
-| Criterion | What ALERTE provides | Where to see it |
-|---|---|---|
-| **C1 — Knowledge base quality** | Ingestion of PDF/DOCX/MD/TXT/CSV with OCR; chunking **by article** with page, section, language, licence, validity and evidence tag; extraction-quality report; immutable versions; hybrid search (SQLite FTS5 + BGE-M3 vectors in ChromaDB); export/import as a portable archive (ZIP + manifest + SHA-256, redistribution rights checked). Current workspace: **44 documents, 2,764 chunks** in 3 knowledge bases | *Knowledge bases* screen; `alerte-platform/backend/app/knowledge/` |
-| **C2 — Agent capability** | Mandate-bounded agents with 4 tools (`search_kb`, `ask_legal`, `post`, `decide`); progressive, uneven injects; injected failures (over-confident AI, silent institution, disinformation, model unavailable); language guard; human seats on phones | *Simulation room*, decision traces |
-| **C3 — Gap identification** | 10 explicit rules (orphan responsibility, overlapping mandates, missing procedure, missing human oversight of AI, liability, inclusion, …) with evidence chains, domains, global precedents, severity, confidence and **human validation**; counterfactual *What if…?*; **verifiable reform drafts** | *Gaps* screen, *What if…?*, `/verify/<sha256>` |
-| **C4 — Auditability** | SHA-256 hash-chained ledger of every event, retrieval, model call, message, decision, citation check and gap; one-click integrity check; replay of what each seat knew; public verification of reform drafts by QR code | *Audit & replay* screen |
-| **C5 — ITU alignment** | Node-by-node mapping to **ITU-T Y.3172**; 13-dimension **AI Readiness 2.0** scorecard; **CAP / ITU-T X.1303** public alerts; ITU vocabulary in the interface | *Architecture* and *Evaluation* screens; section 6 below |
-
-## 5. Use case requirements, per ITU-T Y.3172 node
-
-*"It is required that…"* applies to every line.
-
-| Node | Requirement |
-|---|---|
-| **MLFO** (orchestrator) | An exercise starts from one frozen configuration (snapshot with SHA-256): country, scenario, seats (AI or human), AI mode (`ai`, `scripted`, `cassette` — the last two labelled **WITHOUT AI** everywhere). Model calls are budgeted and logged. |
-| **SRC** | One corpus per country with provenance, licence and validity per document; fictional scenario injects; no real personal data. |
-| **C** (collector) | Documents are collected through the knowledge-base pipeline; injects are released on a simulated clock to named recipients only. A missing document is shown as missing, never replaced by guesswork. |
-| **PP** (preprocessor) | Laws are cut by article; each chunk carries country, document, article, language (FR/EN/AR), page and evidence tag; multilingual embeddings; OCR for scans. |
-| **M** (model) | Each agent has a role card (institution, documented mandate with sources), a private inbox and four tools; every decision is a structured record (action, outcome, legal basis, confidence, options considered, evidence tag). |
-| **P** (policy) | Retrieval is scoped to granted bases; every citation is checked; unsupported decisions are *not verified*; gaps are raised by rule and confirmed by humans; documents are data, never instructions (prompt-injection guard). |
-| **D** (distributor) | Agents talk only through the coordination board (5 message types); no agent reads another agent's inbox. |
-| **SINK** | Web interface (EN/FR, dark/light, accessible): live room, gap report, decision timeline, readiness scorecard, replay with "verify ledger", presentation mode, citizen phone alert, versioned reports (MD, JSON, CSV, XLSX, PDF). |
-| **ML sandbox** | The whole simulator is the sandbox in which AI-assisted alerting is tested before any real deployment; every run can be replayed without the AI. |
-
-## 6. Mapping with ITU-T Y.3172, AI Readiness Report 2.0 and domain policies
-
-| Node | ALERTE component | Readiness 2.0 dimensions | Documents (examples) |
-|---|---|---|---|
-| **SRC** | National laws, decrees, plans; global precedents; ITU texts; scenario injects | D1 Data/model marketplace (provenance, licences); D4 Contextualisation | CM Law 86-016 (civil protection), Decree 98-031 (emergency plans), Law 2010-013 (electronic communications), National Contingency Plan; IFRC IDRL mapping of Cameroon (2021) |
-| **C** | Ingestion pipeline; inject engine (simulated clock, named recipients) | D1 metadata and provenance; D3 Cross-domain correlation | ITU AI Readiness Report 2.0; UNICEF flood flash update (realism of injects) |
-| **PP** | Article-level chunking, metadata, evidence tags, BGE-M3, OCR | D1 standard formats; D11 AI for inclusion (languages) | ITU-T X.1303 (CAP) |
-| **M** | Institution agents, Legal Adviser, AI system under test | D5 AI in workflows; D2 Generated content; D8 Collaboration with AI | National AI strategies; EU AI Act; NIST AI RMF |
-| **P** | Mandate registry, citation check, gap rules G1–G10, "no legal basis found" | D10 AI and policies; D7 Strategy alignment; D8 Human in the loop | EU Electronic Communications Code Art. 110; Philippines RA 10639; US 47 CFR Part 10; FCC Hawaii false-alert report |
-| **D** | Coordination board and inbox router | D7 Strategy alignment; D3 Cross-domain | Mauritius CAP; Japan J-Alert; ITU Guidelines for National Emergency Telecommunication Plans |
-| **SINK** | Interface, reports, citizen CAP alert, verifiable reform page | D6 Human interface; D9 Humans in AI integration; D11 Inclusion | Early Warnings for All Executive Action Plan 2023-2027; Sendai Framework |
-| **MLFO** | Exercise orchestrator, model gateway with local fallback, ledger | D12 Granular priorities; D13 Digital infrastructure and energy | ITU-T Y.3172 |
-| **ML sandbox** | The simulator itself; fictional, labelled scenarios | D10 AI for policies (sandboxes) | ITU AI for Good Sandbox |
-
-The Y.3172 nodes were checked against the text of the Recommendation and the 13 Readiness dimensions against the ITU report: see [hackathon conformance](alerte-platform/docs/architecture/03-hackathon-conformance.md).
-
-## 7. Error scenarios and measured results
-
-**Scenario "Far North flood (October 2024)" — Cameroon, real corpus, AI mode.** Injects arrive progressively to chosen institutions: heavy rain and a river rising at dawn, a failing warning chain, displaced families, cholera in the camps, fake alerts online. Each inject tests one responsibility.
-
-| Step | What happens | How ALERTE handles it | Gap revealed |
-|---|---|---|---|
-| 1 | J1 06:00 — the Logone rises, dykes threatened | The governor triggers the emergency plan citing **Decree 98/031, art. 3**; nobody is bound to issue a precautionary flood warning | Orphan responsibility (G1) |
-| 2 | The governor tries to issue a public alert | Its citation does not resolve against the stored text → decision **not verified**, alert **blocked** | Missing procedure (G3) |
-| 3 | Operators finally relay an alert at J1 10:00 | The citizen phone rings; the CAP 1.2 alert shows the issuer and the **4-hour delay** | No deadline for public alerting (G3) |
-| 4 | Cholera spreads in displacement sites | Health ministry acts under its specific response plan; coordination requests are tracked | Liability (G6), inclusion (G7) |
-| 5 | Fake alerts circulate online | Regulator and ICT agency look for a power to block and correct | Missing procedure and liability (G3, G6) |
-
-**Measured on exercise EX-022** (AI mode, `qwen2.5:7b-instruct` + `bge-m3`, local Ollama, one laptop), after a corpus audit:
-
-* **The audit mattered.** The prototype's file for Decree 98/031 (organisation of emergency plans) actually contained another report; with the real decree, the run EX-019 → EX-022 lost **2 false gaps** (the municipality no longer appears as an orphan holder of the alert) and **kept 16**. The governor and civil protection now ground their decisions in **Decree 98/031, art. 3**.
-* **16 candidate gaps** (8 of severity 3) awaiting human review. The headline gap is sharper and better founded: *"Orphan responsibility: issue a flood warning"*. Art. 3 provides for "the dissemination of the alert", but only once the emergency plan is triggered on "reliable information leaving no doubt": **no text frames an early warning while a flood is only a threat, nor its deadline.**
-* Public alert issued **4 h after the crisis began**; a later attempt was blocked for lack of a verified legal basis.
-* 0 agent outputs in the wrong language after the language guard.
-* A **reform draft** for the flood-warning gap, verified with 3 resolving citations (Decree 98/031 art. 3, Law 86/016 art. 1 and art. 7): *"The Civil Protection Directorate (MINAT) shall issue a flood warning … within one hour of detecting a major flood risk."* Publicly checkable at `/verify/<sha256>`.
-* Retrieval was tuned on this evidence: official texts outrank secondary summaries at equal relevance, a small crisis-vocabulary thesaurus links agents' words ("ORSEC", "flood") to legal wording ("emergency plan", "major risk"), and agents read 8 results per search.
-
-**Where the solution may face controversy, and how it responds.** AI inventing law → the citation check rejects it. Missing or summarised texts → every answer carries an evidence tag (documented / inferred / assumed), and absence of evidence is never reported as evidence of absence unless a human declared the mandate registry complete. Perceived criticism of a government → fictional scenarios, institutions never individuals, gaps framed as opportunities. Humans disagreeing with the AI → any seat can be taken over by a person from a phone, and all gaps require human validation.
-
-## 8. Policy gaps and standards gaps
-
-Gaps are stated **for the domain** (public alerting), with evidence from national texts and examples from other jurisdictions. They are candidates until confirmed by expert review.
-
-| Policy gap | Evidence in the texts checked | Global examples | What would need to change in any country with the same gap |
-|---|---|---|---|
-| No authority clearly bound to issue the public flood warning (G1) | Cameroon: alerting covered only indirectly (IFRC mapping 2021, Decree 98-031); confirmed in exercise | EU Code Art. 110; Philippines RA 10639; US 47 CFR Part 10 | Name the issuing authority, with a deadline |
-| Operators have no explicit duty to relay alerts (G1) | No duty found in the electronic-communications law | Same as above; Mauritius CAP | Operator duties: deadline, cost, liability |
-| No check before an AI-drafted alert is released (G3, G8) | No procedure, deadline or validity condition found | Hawaii 2018 (one-person release, 38 min to correct); EU AI Act human oversight | Human validation step with logged approval |
-| No language and coverage duty (G7) | No language or accessibility duty found | EW4All dissemination pillar; CAP multilingual alerts | Alerts in the languages spoken, plus radio and sirens |
-| Alert channel not protected from spoofing (G9) | No explicit alert-channel duty in the cybersecurity law | US alert origination rules; Hawaii correction procedure | Name who may block and correct fake alerts |
-| Nobody answers for the harm of a false or missed alert (G6) | No liability allocation found for AI outputs used by the state | EU AI Act provider/deployer duties | Allocate liability between vendor, operator and authority |
-
-**Standards gaps (proposals for ITU study groups).**
-1. **Y.3172 policy node for public services:** no guidance on expressing legal mandates, human approval and logging in the P node.
-2. **Declared validity conditions:** no standard requires a model to state the minimum inputs it needs (e.g. 5 of 7 river sensors) and to flag when they are unmet.
-3. **Alert provenance in CAP (X.1303):** no common profile marks AI-generated content or human validation.
-4. **Readiness metrics:** Report 2.0 has no metric for the clarity of institutional mandates or of liability in AI-assisted alerting (could be added under D10).
-5. **Agent audit records:** no common format for reasoning traces and source attribution of AI agents in public services — ALERTE's decision record and hash-chained ledger are a candidate.
-
-## 9. The demo in three minutes
-
-1. **Home dashboard** — key figures and the outcome of the latest exercise (alert delay, gaps by severity).
-2. **Simulation room** — replay EX-022: injects arrive, agents search, cite, coordinate; one citation is rejected live.
-3. **"Alert residents"** — the jury scans the QR code; their phone stays silent… then rings with a CAP alert 4 hours (simulated) after the crisis.
-4. **Gaps** — open *"Orphan responsibility: issue a flood warning"*, its evidence chain, then **"AI reform draft"** → print → scan the QR code → *Authentic and intact document*.
-5. **Audit** — "Verify ledger": every event chained; tamper one row and the break is pinpointed.
-
-## 10. Architecture
+## Architecture and technologies
 
 ```mermaid
 flowchart LR
@@ -187,14 +89,14 @@ flowchart LR
   subgraph Backend["FastAPI modular monolith"]
     API["REST API + SSE"]
     SIM["Simulation engine + agents"]
-    KB["Knowledge: ingestion, hybrid RAG"]
-    GAP["Mandates, gaps G1–G10, reform drafts, reports"]
+    KB["Knowledge: ingestion, hybrid retrieval"]
+    GAP["Mandates, gaps G1-G10, reports"]
     LED["SHA-256 hash-chained ledger"]
   end
   DB[("SQLite WAL + FTS5")]
   VEC[("ChromaDB vectors")]
-  LLM["Local LLM (Ollama, OpenAI-compatible)"]
-  EMB["BGE-M3 embeddings"]
+  LLM["Generation model (OpenAI-compatible server)"]
+  EMB["Embedding model (OpenAI-compatible server)"]
   UI -- "HTTP + SSE" --> API
   CIT -- "scoped observer token" --> API
   API --> SIM & KB & GAP
@@ -206,49 +108,154 @@ flowchart LR
   LED --- DB
 ```
 
-Modules: `workspaces`, `audit`, `knowledge`, `mandates`, `agents`, `scenarios`, `simulation`, `gaps`, `evaluation`, `reports` — boundaries enforced by an architecture test. Security: hashed bearer tokens, roles (owner, facilitator, player, observer, auditor), observer tokens scoped to one exercise, secrets masked in logs.
+| Layer | Technology |
+|---|---|
+| Backend | Python 3.12 (3.11 is the declared minimum; only 3.12 has been used), FastAPI, SQLAlchemy 2, Alembic, Uvicorn |
+| Storage | SQLite in WAL mode with FTS5 (a single writer), ChromaDB for vectors, content-addressed file storage |
+| Document processing | pdfplumber, pypdfium2, Tesseract OCR (pytesseract), WeasyPrint for PDF reports |
+| Frontend | Node.js 22 (22.12 or later), React 19, TypeScript, Vite, TanStack Query, i18next (English and French) |
+| Generation model | Any OpenAI-compatible server. On the demonstration instance: vLLM serving `Qwen/Qwen2.5-14B-Instruct-AWQ` |
+| Embeddings | `bge-m3`, served through an OpenAI-compatible endpoint (Ollama on the demonstration instance) |
 
-## 11. Quick start
+The backend modules are `workspaces`, `audit`, `knowledge`, `mandates`, `agents`, `scenarios`, `simulation`, `gaps`, `evaluation` and `reports`. Authentication uses hashed bearer tokens with the roles owner, facilitator, player, observer and auditor. The backend needs the network only to reach the model servers it is configured with.
 
-Requirements: Python 3.11+ (3.12 recommended), Node.js 22, and optionally [Ollama](https://ollama.com) for real AI.
+## Repository structure
 
-```bash
-git clone https://github.com/RudyTchamba/ALERTE.git
-cd ALERTE/alerte-platform
-python3 scripts/setup.py          # creates backend/.venv, installs dependencies, copies .env.example to backend/.env, npm ci
-python3 scripts/doctor.py         # checks versions, model servers, OCR
-
-# Real AI (optional): local open-weight models
-ollama pull qwen2.5:7b-instruct && ollama pull bge-m3
-# then in backend/.env:
-#   ALERTE_EMBED_BASE_URL=http://localhost:11434/v1   ALERTE_EMBED_MODEL=bge-m3
-#   ALERTE_LLM_BASE_URL=http://localhost:11434/v1     ALERTE_LLM_MODEL=qwen2.5:7b-instruct
-
-python3 scripts/dev.py            # backend :8000 + frontend :5173 (add --host to reach phones on the LAN)
+```text
+.
+├── README.md                      This file
+└── alerte-platform/
+    ├── backend/                   FastAPI application
+    │   ├── app/                   Modules and the command line (python -m app.cli)
+    │   ├── migrations/            Alembic migrations
+    │   ├── scripts/               Seed, knowledge-base build, export and evaluation scripts
+    │   └── tests/                 Automated backend tests (pytest)
+    ├── frontend/                  React application (src/), translations in src/i18n/{en,fr}
+    ├── knowledge_bases/           Authoring metadata, schemas and evaluation questions (no PDF, no built data)
+    ├── demo/rising-waters/        Scenario, mandate and setup files for the demonstration
+    ├── scripts/                   setup.py, doctor.py, dev.py, hardware_probe.py, llm_bench.py, llm_target.py, aws/
+    ├── deploy/                    Docker and compose files, environment template
+    ├── docs/                      Testing guide, architecture, knowledge-base and validation documents
+    └── .env.example               Environment template
 ```
 
-Open http://localhost:5173/access and create a workspace (the owner token is shown once). To get a ready-made workspace: `cd backend && .venv/bin/python scripts/seed_demo.py` (fictional demo country), or `scripts/seed_cameroon.py` (Cameroon case). API docs: http://localhost:8000/api/v1/docs.
+Six things are kept apart in this repository and on disk.
 
-**Larger model on a cloud GPU (optional).** The generation model can run on an AWS GPU instance (vLLM, e.g. Qwen2.5-32B) while the app, data and embeddings stay local; `python3 scripts/llm_target.py local|aws|status` switches between the two without touching anything else. Step-by-step guide: [docs/runbooks/aws-gpu-model.md](alerte-platform/docs/runbooks/aws-gpu-model.md).
+| What | Where | In Git |
+|---|---|---|
+| Backend | `alerte-platform/backend/` | Yes |
+| Frontend | `alerte-platform/frontend/` | Yes (`node_modules/` and `dist/` are generated) |
+| Knowledge-base authoring metadata | `alerte-platform/knowledge_bases/` | Yes |
+| Source documents (PDF) | Outside the repository; a local copy under the data directory | No (one exception, see below) |
+| Evaluation resources | `alerte-platform/knowledge_bases/evaluation/` | Yes |
+| Application and knowledge data (SQLite, blobs, vectors, keys) | The data directory set by `ALERTE_DATA_DIR` | No |
 
-Tests:
+## Knowledge Base
 
-```bash
-cd alerte-platform/backend && .venv/bin/python -m pytest -m "not model and not gpu"
-cd alerte-platform/frontend && npm run typecheck && npm run lint && npm test && npm run build
-```
+ALERTE answers from documents. Five things must not be confused: the source documents, the data built from them, the pipeline that builds it, the resources that evaluate it, and the application database that uses it.
 
-## 12. Validation status and known limits
+### 1. Source documents
 
-* **Tests:** 533 backend tests (pytest, all passing), 80 frontend tests (Vitest), typecheck, lint and production build passing.
-* **Signatures:** ledger anchors and knowledge-base archives are signed with the instance's Ed25519 key (public key at `/api/v1/ledger/public-key`); a forged archive signature is rejected on import.
-* **AI scorecard judge:** proposes an answer per AI Readiness criterion from verifiable exercise facts only (never the gaps), with checked references; answers stay *to review* until a human validates them.
-* **Proven with real models:** hybrid retrieval with BGE-M3; full AI exercises on the Cameroon corpus with `qwen2.5:7b-instruct` (tool use, citation check, language guard, gap detection, verified reform draft).
-* **Not claimed:** the legal correctness of gaps — they are **candidates for expert review**, by design. Reasoning quality of larger models (14B+) was not benchmarked. Gap detection is rule-based and identical in `scripted` and `ai` modes.
-* **Known limits:** UAE corpus documented but no UAE exercise run in this release; some backend messages are in French only; the multi-OS CI is written but not yet run; no Dockerfile (Docker is never required).
+The 44 source PDFs are **not in this repository**. `alerte-platform/knowledge_bases/` contains no PDF. Their redistribution rights are mostly unchecked, so the team keeps the PDFs outside Git. One PDF is tracked: `alerte-platform/backend/scripts/corpus_fixes/CM-07_Decree_No_98-031…pdf`, Decree No. 98/031 (1998), used only by a legacy script.
 
-Full feature-by-feature status: [alerte-platform/README.md § 18](alerte-platform/README.md#18-état-réel-de-validation).
+When a base is built, the pipeline copies each PDF into the data directory under `<data dir>/blobs/knowledge_sources/<CODE>/`. That copy is ignored by Git, and the original is never modified.
 
-## 13. Licence and attribution
+The documents are registered in [`alerte-platform/knowledge_bases/curation/documents.curation.json`](alerte-platform/knowledge_bases/curation/documents.curation.json), which holds 44 entries (title, type, language, reliability, redistribution status). The registry records no download URL. Most documents are public texts from their issuers and can be found by their registered title, but the exact files used are available only from the team.
 
-*Licence: to be confirmed by the team before submission (MIT planned; no LICENSE file yet).* Dependencies are open source; PyMuPDF (AGPL) is deliberately excluded. The 13 Readiness dimensions come from the ITU *AI Ready — Report 2.0*; ideas from the ITU-cited reference repository `CrashingGuru/ITUAIReadiness` (MIT) are credited in [A9](alerte-platform/docs/architecture/appendix/A9-itu-reference-code-study.md). National legal texts remain the property of their publishers; only documents whose redistribution is allowed are exported in the open knowledge-base archive.
+| Code | Corpus | Documents | Pages |
+|---|---|---:|---:|
+| `CM` | Cameroon | 17 | 649 |
+| `GL` | Global precedents and standards | 16 | 1 216 |
+| `AE` | United Arab Emirates | 9 | 179 |
+| `ITU` | ITU texts (Y.3172, AI Readiness) | 2 | 89 |
+| | **Total** | **44** | **2 133** |
+
+Page counts were read from the PDF files. The list of the 44 documents is the registry; it is not repeated here.
+
+**Redistribution rights.** In the registry, 41 documents are `unknown`, 2 are `allowed` (GL-05, GL-06) and 1 is `restricted` (GL-07). `unknown` means the rights have not been checked. It does not mean the document is forbidden. The publication rules are in [`alerte-platform/docs/knowledge-base/publication-policy.md`](alerte-platform/docs/knowledge-base/publication-policy.md).
+
+**Identification notes.**
+
+* In the rebuilt CM base, document CM-07 carries the registry title "Rapport du Cameroun sur la Décennie internationale de la prévention des catastrophes naturelles (IDNDR)" but its content is decree 98/031; the registry entry is to be corrected.
+* For seven documents the PDF file name does not match the registry title: CM-13, CM-14, CM-17, AE-04, AE-06, AE-12 and GL-07. The first page of each file matches the registry title.
+* Document numbering has gaps (for example there is no CM-06). This has no effect on the application.
+
+### 2. Data of the knowledge bases
+
+Everything built from the documents is stored in the data directory (`ALERTE_DATA_DIR`, default `./data` relative to the directory from which the command or the server is started). None of it is versioned.
+
+| Content | Location in the data directory |
+|---|---|
+| Extracted text, passages (chunks), page, article and language metadata, version chain | SQLite database `db/alerte.sqlite` |
+| Lexical index (FTS5) and embeddings of each passage | Same database |
+| Vector index (ChromaDB) | `vector/` |
+| Stored sources and extractions | `blobs/` (sources under `blobs/knowledge_sources/<CODE>/`) |
+
+Passages are cut by article (at most 2 000 characters, 200 characters of overlap) and embedded with `bge-m3` (1 024 dimensions). Versions are immutable: a published version is never edited.
+
+**Numbers and their provenance.**
+
+| Base | Documents | Passages | Source of the figure |
+|---|---:|---:|---|
+| `CM` | 17 | 1 351 | Local development data folder, read from the database; also built on the demonstration instance |
+| `GL` | 16 | 2 110 | Built on the demonstration instance on 28 Nov 2026; recorded in `alerte-platform/docs/validation/real-run-2026-11-28.md` |
+| `AE` | 9 | 341 | Built on the demonstration instance on 28 Nov 2026; recorded in `alerte-platform/docs/validation/real-run-2026-11-28.md` |
+| `ITU` | 2 | not built | No base has been built from the two ITU documents |
+
+On each built base, the number of vectors equals the number of passages.
+
+### 3. Pipeline
+
+The pipeline turns PDFs into a searchable base.
+
+1. **Curation**: documents are registered and described from the registry.
+2. **Extraction**: text is read from each PDF; scanned pages go through Tesseract OCR.
+3. **Chunking**: the text is cut by article into passages with page and language metadata.
+4. **Embeddings**: each passage is embedded by the configured embeddings server. A base cannot be published while a vector is missing.
+5. **Indexes**: a lexical FTS5 index and a ChromaDB vector index are built.
+6. **Hybrid search**: a query combines lexical and vector scores. If the embeddings server is unavailable, search falls back to lexical only and is marked as degraded.
+
+The steps are exposed as `python -m app.cli knowledge …` (create, migrate sources, adopt, curate, build, status, check, embed, index, recover, import and publish commands). `alerte-platform/backend/scripts/build_kb_from_pdfs.py` chains them to build one base from a folder of PDFs and can be re-run to resume. Builds run one at a time because SQLite has a single writer. The rebuild procedure is in section 4 of the [testing guide](alerte-platform/docs/ALERTE_TESTING_GUIDE.md), and the embeddings server is set up in the [backend README](alerte-platform/backend/README.md). The design is described in [`07-knowledge-and-rag.md`](alerte-platform/docs/architecture/07-knowledge-and-rag.md).
+
+### 4. Evaluation resources
+
+[`alerte-platform/knowledge_bases/evaluation/questions.jsonl`](alerte-platform/knowledge_bases/evaluation/questions.jsonl) holds 50 retrieval questions. `alerte-platform/backend/scripts/kb_eval.py` scores them against a built base (not yet run by the team). No result file is versioned. An earlier lexical-only measurement is described in [`retrieval-evaluation.md`](alerte-platform/docs/knowledge-base/retrieval-evaluation.md), but the result file it cites is not in the repository. Retrieval quality of the hybrid search has not been measured.
+
+### 5. Application database
+
+The application keeps its own data in the same SQLite file as the knowledge bases (`db/alerte.sqlite`), in separate tables created by Alembic migrations: workspaces, countries, institutions and mandates, agents and their knowledge-base grants, scenarios, exercises with their injects, decisions and gaps, the hash-chained ledger with its anchors, and reports. An agent reads only the knowledge bases it has been granted. The data model is in [`06-data-model.md`](alerte-platform/docs/architecture/06-data-model.md).
+
+### Limits of the corpus
+
+* The PDFs must be supplied by the team; a reader cannot rebuild the bases from this repository alone.
+* The ITU base is not built.
+* The mandates in `knowledge_bases/curation/` are hypotheses or proposals, not legal findings. Absence of a provision in the PDFs does not prove its absence in law.
+* The text of the PDFs is extracted by software. A "verified" citation means that the quoted text exists word for word in the extracted passage; it does not mean that the passage is relevant.
+* `knowledge_bases/retrieval/config.yaml` is a design note that no code reads. `knowledge_bases/curation/expected_documents.jsonl` has 51 lines for 44 registered documents and is out of step with the registry.
+
+## Architecture documentation
+
+The design and explanation documents (architecture, data model, knowledge and retrieval, agents, gaps, audit, security, deployment) are indexed in [`alerte-platform/docs/architecture/00-index.md`](alerte-platform/docs/architecture/00-index.md). They were written before and during implementation, so the code and the testing guide prevail where they differ. The mapping to ITU-T Y.3172 and to the AI Readiness report is in [`03-hackathon-conformance.md`](alerte-platform/docs/architecture/03-hackathon-conformance.md). A partial record of the tests B5 to B7 run with a real model (exercises of four events) is in [`alerte-platform/docs/validation/real-run-2026-11-28.md`](alerte-platform/docs/validation/real-run-2026-11-28.md); the full CM-01 exercise is not recorded in the repository.
+
+## Known limitations
+
+* Gaps are **candidates for expert review**. ALERTE does not claim that they are legally correct.
+* One full exercise with a real model was run on the demonstration instance (AWS `g5.2xlarge`, vLLM, `Qwen/Qwen2.5-14B-Instruct-AWQ`): Cameroon scenario CM-01, 15 events, 9 seats. Measured on 28 Nov 2026; not stored in a repository file. It used 234 model calls, so the target of fewer than 200 calls per exercise was not met. The model returned malformed output 18 times; all were recovered on retry except one decision, which was not recorded. Decision quality of the quantised 14B model was weak: frequent "no legal basis found" answers, some citations unrelated to the situation, some outcomes inconsistent with the action.
+* A decision with no citation at all, for example "no legal basis found", is also displayed as verified.
+* Gap detection and review, the responsibility map, ledger verification and replay, report generation, the public alert and presentation mode, human seats, evaluation metrics and the scorecard were not run by the team on that real exercise. Their behaviour is covered by automated tests.
+* Not yet run by the team: knowledge-base archive import, scenario YAML export, the "What if" replay, the CAP public alert and `kb_eval.py`.
+* `deploy/` contains Docker files for the application that have not been built by the team; they are not a supported installation method.
+* The continuous-integration workflow is at `alerte-platform/.github/workflows/ci.yml`. GitHub runs workflows only from the repository root, so it does not run as the repository is organised today.
+* Some texts stay in French: the exercise journal messages written by the simulation engine, the `origin` labels of reports, the notes of mandates imported from a CSV, server logs, reports published before the translation, and the language of the CAP alert (`fr-FR`).
+
+## Team
+
+| | |
+|---|---|
+| **Team** | **RAGnarok** |
+| **Team leader** | Joyce Gloria Leumen Mbakop |
+| **Team members** | Rudy Tchamba Tchaptche Itiel · Joyce Gloria Leumen Mbakop · Balekamen Babatack Landry |
+
+## Licence and attribution
+
+No licence has been chosen yet, and no licence file is present, so no licence is granted by default. The dependencies are open source; PyMuPDF (AGPL) is deliberately excluded. The 13 AI Readiness dimensions come from the ITU *AI Ready — Report 2.0*. Ideas from the ITU-cited reference repository `CrashingGuru/ITUAIReadiness` (MIT) are credited in [`A9-itu-reference-code-study.md`](alerte-platform/docs/architecture/appendix/A9-itu-reference-code-study.md). The bundled report fonts (Noto Sans, SIL OFL 1.1) carry their own licence file in `alerte-platform/backend/app/reports/render/fonts/`. National legal texts remain the property of their publishers, and the registered source PDFs are not redistributed here, apart from the one tracked legacy PDF described in the Knowledge Base section.
