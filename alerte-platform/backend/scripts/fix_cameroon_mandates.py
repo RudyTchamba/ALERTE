@@ -62,7 +62,7 @@ PLAN = {
 for action, plan in PLAN.items():
     m = by_action.get(action)
     if m is None:
-        print("mandat absent :", action)
+        print("mandate missing:", action)
         continue
     quote = exact(*plan["quote"])
     for src in m.get("sources", []):  # remplace une ancienne citation de l'article 3 si elle diffère
@@ -75,5 +75,5 @@ for action, plan in PLAN.items():
                                                           "article": "Article 3", "quote": quote})
     out = call("POST", f"/mandates/{m['id']}/validate", json={"note": "Fondé sur le texte réel du décret 98/031, art. 3",
                                                               "corrections": plan["corrections"]})
-    print(f"GOUVEN {action}: {out['validation']} · {out['evidence_tag']} · procédure {out['procedure_status']} · "
+    print(f"GOUVEN {action}: {out['validation']} · {out['evidence_tag']} · procedure {out['procedure_status']} · "
           f"{len(out.get('sources', []))} source(s)")

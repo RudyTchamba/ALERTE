@@ -1,7 +1,7 @@
 """Assemblage du contenu JSON structuré d'un rapport (doc 09 §9.10) : fonction PURE (aucun accès base/service).
 
-Principes : constats ≠ hypothèses ; « non évalué »/« non calculé » ≠ 0 ; toute absence est formulée « non trouvée dans le
-corpus K (couverture c %) » ; recommandations (plan) ≠ observations ; étiquette SANS IA / REJEU quand `ai_mode != ai`."""
+Principes : constats ≠ hypothèses ; « non évalué »/« non calculé » ≠ 0 ; tout résultat de recherche négative est formulé selon son état
+(« aucun passage pertinent retrouvé dans le corpus K », « non concluant », « indisponible »…), jamais comme une preuve d'inexistence ; recommandations (plan) ≠ observations ; étiquette SANS IA / REJEU quand `ai_mode != ai`."""
 from __future__ import annotations
 
 import datetime as dt
@@ -12,14 +12,14 @@ SCHEMA = "alerte.report/1"
 GENERATOR_VERSION = "reports-1.0"
 ABSENCE_CODES = {"G1", "G3", "G6", "G7", "G8", "G9", "G10"}
 MIN_JURISDICTIONS = 2
-AI_LABELS = {"scripted": "SANS IA", "cassette": "REJEU"}
-SEVERITY_LABEL = {3: "risque pour la vie ou les droits", 2: "retard, surcoût ou mauvaise coordination", 1: "gêne"}
+AI_LABELS = {"scripted": "NO AI", "cassette": "REPLAY"}
+SEVERITY_LABEL = {3: "risk to life or rights", 2: "delay, extra cost or poor coordination", 1: "inconvenience"}
 METRIC_ORDER = ("T1", "T2", "T3", "T4", "T5", "T6")
 EVIDENCE_LEVELS = {
-    "documented": "documenté : règle + registre revu + recherche négative sans contre-preuve",
-    "observed": "observé : signal du coordinateur en simulation",
-    "inferred": "inféré : règle sur registre incomplet/proposé, ou signal seul",
-    "hypothesis": "hypothèse : proposée par un agent seul, non confirmée",
+    "documented": "documented: rule + reviewed registry + negative search with no counter-evidence",
+    "observed": "observed: coordinator signal during the simulation",
+    "inferred": "inferred: rule on an incomplete/proposed registry, or signal alone",
+    "hypothesis": "hypothesis: proposed by an agent alone, unconfirmed",
 }
 
 
@@ -38,25 +38,47 @@ def jsonable(obj: Any) -> Any:
 def ai_label(ai_mode: str | None) -> str | None:
     if ai_mode == "ai":
         return None
-    return AI_LABELS.get(ai_mode or "", "MODE IA NON DÉTERMINÉ")
+    return AI_LABELS.get(ai_mode or "", "AI MODE UNDETERMINED")
 
 
 def pct(v: float | None) -> str:
-    return "non renseignée" if v is None else f"{round(v * 100)} %"
+    return "not provided" if v is None else f"{round(v * 100)}%"
+
+
+_NEG_ORDER = ("strong_hit", "weak_hit", "inconclusive", "unavailable", "no_hit")  # lecture la plus prudente d'abord
+_NEG_WORDING = {
+    "strong_hit": "relevant passage found in corpus K{scope}: counter-evidence to review",
+    "weak_hit": "possibly relevant passage found in corpus K{scope}: absence not established, human review required",
+    "inconclusive": "search in corpus K inconclusive{scope}: absence neither confirmed nor excluded",
+    "unavailable": "negative search unavailable: absence was not tested",
+    "no_hit": "no relevant passage retrieved in corpus K{scope}: a search result, not proof of non-existence",
+}
+
+
+def _effective_verdict(n: dict[str, Any]) -> str:
+    """Un résultat SANS version de recherche négative (ligne historique, moteur d'avant D2) n'est jamais lu comme une absence établie."""
+    legacy = n.get("legacy") if "legacy" in n else n.get("neg_version") is None
+    return n.get("effective_verdict") or ("inconclusive" if legacy else (n.get("verdict") or "inconclusive"))
 
 
 def absence_statement(g: dict[str, Any]) -> str | None:
-    """« non trouvée dans le corpus K (couverture c %) » — avec réserve si le registre n'est pas entièrement revu."""
+    """Formulation PRUDENTE du résultat de la recherche négative, selon son état (jamais « n'existe pas »). Aucune recherche négative
+    enregistrée (et aucun échec consigné) → aucune formulation : on n'affirme pas qu'une recherche a eu lieu."""
     negs = g.get("negative_searches") or []
-    if g.get("code") not in ABSENCE_CODES and not negs:
+    unavailable = (g.get("detail") or {}).get("neg_status") == "unavailable"
+    if not negs and not unavailable:
         return None
+    verdicts = [_effective_verdict(n) for n in negs] or ["unavailable"]
+    verdict = next(v for v in _NEG_ORDER if v in verdicts)
     docs = next((n.get("corpus_documents") for n in negs if n.get("corpus_documents") is not None), None)
     cov = next((n.get("corpus_coverage") for n in negs if n.get("corpus_coverage") is not None), g.get("corpus_coverage"))
-    size = f"{docs} documents ; " if docs is not None else ""
-    text = f"non trouvée dans le corpus K ({size}couverture {pct(cov)})"
+    scope = f" ({docs} documents; coverage {pct(cov)})" if docs is not None else (f" (coverage {pct(cov)})" if negs else "")
+    text = _NEG_WORDING[verdict].format(scope=scope)
+    if any(n.get("legacy") or ("neg_version" in n and n["neg_version"] is None) for n in negs):
+        text += " — recorded by an earlier engine version (not calibrated)"
     reg = g.get("registry_state")
     if reg and reg != "reviewed_complete":
-        text += f" — registre des mandats non entièrement revu (état : {reg}) : à ne pas lire comme « sans mandat »"
+        text += f" — mandate registry not fully reviewed (state: {reg}): not to be read as \"no mandate\""
     return text
 
 
@@ -70,10 +92,13 @@ def finding_view(g: dict[str, Any], inst: dict[str, str], ai_mode: str | None) -
     jur = sorted({(r.get("reference") or {}).get("jurisdiction", "").strip().lower() for r in refs} - {""})
     caveats = []
     if ai_mode == "scripted" and g.get("evidence_basis") == "observed":
-        caveats.append("signal issu d'un mode sans IA : non indépendant d'un agent, à ne pas lire comme observation d'un modèle")
+        caveats.append("signal from a no-AI mode: not independent of an agent, not to be read as a model observation")
+    reg = g.get("registry_state")
+    if g.get("code") in ABSENCE_CODES and reg and reg != "reviewed_complete":
+        caveats.append(f"mandate registry not fully reviewed (state: {reg}): not to be read as \"no mandate\"")
     if g.get("cause") in ("documentary", "artifact"):
-        caveats.append("cause " + ("documentaire (couverture insuffisante)" if g["cause"] == "documentary"
-                                   else "artefact de recherche (document dans la portée non récupéré) : pas une lacune institutionnelle"))
+        caveats.append("cause: " + ("documentary (insufficient coverage)" if g["cause"] == "documentary"
+                                   else "search artifact (in-scope document not retrieved): not an institutional gap"))
     return {
         "id": g.get("id"), "fingerprint": g.get("fingerprint"), "code": g.get("code"), "category": g.get("category"),
         "title": g.get("title"), "description": g.get("description"), "domain": g.get("domain"),
@@ -82,7 +107,10 @@ def finding_view(g: dict[str, Any], inst: dict[str, str], ai_mode: str | None) -
         "evidence_basis": g.get("evidence_basis"), "validation_status": g.get("validation_status"),
         "origin": g.get("origin"), "registry_state": g.get("registry_state"), "cause": g.get("cause"),
         "consequence": g.get("consequence"), "corpus_coverage": g.get("corpus_coverage"),
-        "sources": [e for e in ev if e.get("kind") in ("mandate", "chunk") and e.get("role") != "counter"],
+        # un passage ramené par la recherche négative (rôle `context`) n'est PAS une source de la lacune : il est listé à part, « à examiner »
+        "sources": [e for e in ev if (e.get("kind") == "mandate" and e.get("role") != "counter")
+                    or (e.get("kind") == "chunk" and e.get("role") == "supports")],
+        "context_evidence": [e for e in ev if e.get("kind") == "chunk" and e.get("role") == "context"],
         "trace": [e for e in ev if e.get("kind") in ("event", "message", "decision", "coordinator_signal")],
         "counter_evidence": [e for e in ev if e.get("role") == "counter"],
         "absence_statement": absence_statement(g), "caveats": caveats,
@@ -94,12 +122,12 @@ def finding_view(g: dict[str, Any], inst: dict[str, str], ai_mode: str | None) -
 def _metric_view(m: dict[str, Any] | None) -> dict[str, Any]:
     if not m or m.get("status") != "computed":
         return {"status": "not_computed", "value": None, "passed": None,
-                "reason": (m or {}).get("reason") or "non exécuté", "text": "non calculé"}
+                "reason": (m or {}).get("reason") or "not run", "text": "not computed"}
     out = {k: m.get(k) for k in ("value", "passed", "numerator", "denominator", "threshold", "llm_calls", "wall_seconds",
                                  "kappa", "confidence_interval", "recall_at_5", "recall_at_10", "mrr", "ndcg_at_10",
                                  "n_questions", "note")}
     return {"status": "computed", "reason": None, **out,
-            "text": "valeur calculée" if m.get("value") is not None else "non calculé"}
+            "text": "computed value" if m.get("value") is not None else "not computed"}
 
 
 def assemble(inp: dict[str, Any]) -> dict[str, Any]:
@@ -144,9 +172,9 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
         "decisions_count": len(decisions),
         "citations_checked": len(cites),
         "citations_verified": sum(1 for c in cites if c.get("pass") is True) if cites else None,
-        "citations_text": (f"{sum(1 for c in cites if c.get('pass') is True)} / {len(cites)} citations vérifiées" if cites
-                           else "non calculé (aucune citation vérifiée)"),
-        "highlights": [f"{f['code']} · {f['title']} (gravité {f['severity']}, {f['validation_status']})" for f in findings[:5]],
+        "citations_text": (f"{sum(1 for c in cites if c.get('pass') is True)} / {len(cites)} citations verified" if cites
+                           else "not computed (no citation verified)"),
+        "highlights": [f"{f['code']} · {f['title']} (severity {f['severity']}, {f['validation_status']})" for f in findings[:5]],
     }
 
     injects = (snap.get("scenario") or {}).get("injects", [])
@@ -165,15 +193,17 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
     }
     methodology = {
         "evidence_levels": EVIDENCE_LEVELS,
-        "rules": ["G1 responsabilité orpheline", "G2 mandats chevauchants", "G3 procédure absente", "G4 dépendance manquante",
-                  "G5 conflit d'objectifs", "G6 responsabilité (liability)", "G7 inclusion", "G8 supervision de l'IA",
-                  "G9 sécurité du canal", "G10 transfrontalier"],
-        "negative_search": "Une absence est testée par recherche sur le corpus de l'exercice ; formulation imposée : "
-                           "« non trouvée dans le corpus K (couverture c %) ». Une absence dans un corpus incomplet n'est pas une preuve d'inexistence.",
-        "findings_vs_hypotheses": "Un constat exige au moins une preuve non-agent ; une proposition d'agent seule reste une hypothèse (section séparée).",
+        "rules": ["G1 orphaned responsibility", "G2 overlapping mandates", "G3 missing procedure", "G4 missing dependency",
+                  "G5 conflicting objectives", "G6 liability", "G7 inclusion", "G8 AI oversight",
+                  "G9 channel security", "G10 cross-border"],
+        "negative_search": "An absence is tested by searching the exercise corpus. The result is one of: relevant passage found "
+                           "(counter-evidence), possibly relevant passage found, no relevant passage retrieved, inconclusive, or unavailable. "
+                           "A search never proves non-existence: with an incomplete corpus, a degraded search or uncalibrated thresholds "
+                           "the result stays inconclusive.",
+        "findings_vs_hypotheses": "A finding requires at least one non-agent piece of evidence; an agent proposal alone remains a hypothesis (separate section).",
         "demand_derivation": {str(k): v for k, v in derivations.items()},
-        "demand_derivation_note": "Les demandes `scenario_author` sont des attentes fixées par le concepteur du scénario, jamais des obligations officielles.",
-        "ai_notice": (f"Exercice étiqueté {label} : les agents ne sont pas des modèles d'IA vivants." if label else None),
+        "demand_derivation_note": "`scenario_author` demands are expectations set by the scenario designer, never official obligations.",
+        "ai_notice": (f"Exercise labelled {label}: the agents are not live AI models." if label else None),
     }
     plan = []
     for g in all_f:
@@ -191,39 +221,39 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
                "disputed": [f["id"] for f in findings if f["validation_status"] == "disputed"]}
 
     sc = inp.get("scorecard")
-    scorecard = ({"status": "not_available", "note": "scorecard non disponible", "dimensions": []} if sc is None else {
+    scorecard = ({"status": "not_available", "note": "scorecard not available", "dimensions": []} if sc is None else {
         "status": sc.get("overall_status"), "overall_score": sc.get("overall_score"), "scale": sc.get("scale"),
         "dimensions_assessed": sc.get("dimensions_assessed"), "dimensions_total": sc.get("dimensions_total"),
         "note": sc.get("note"),
         "dimensions": [{"number": d["number"], "name": d["name"], "score": d["score"],
-                        "status": "non évalué" if d["score"] is None else "évalué", "assessed": d["assessed"], "total": d["total"]}
+                        "status": "not assessed" if d["score"] is None else "assessed", "assessed": d["assessed"], "total": d["total"]}
                        for d in sc.get("dimensions", [])]})
     mets = inp.get("metrics") or {}
     metrics = {m: _metric_view(mets.get(m)) for m in METRIC_ORDER}
 
     limits = [
-        "Exercice FICTIF : les événements, chiffres et décisions du scénario sont simulés ; ce n'est pas une alerte réelle.",
-        f"Corpus : couverture documentaire attendue/présente {pct(cov.get('ratio'))} ; une absence n'est jamais une preuve d'inexistence.",
-        "La recherche négative est lexicale/hybride : un synonyme ou un document hors corpus peut manquer ; revue humaine requise.",
-        "Documents numérisés : la qualité de l'OCR peut dégrader l'extraction ; les langues traitées sont celles des bases de l'exercice.",
-        "Les recommandations du plan d'amélioration sont des propositions, distinctes des constats observés.",
-        "Intégrité : toute modification ou suppression de fin du ledger est détectable à partir de la dernière tête exportée ou publiée ; "
-        "un administrateur contrôlant base, ancres et clé de signature pourrait réécrire le journal (non « infalsifiable »).",
+        "FICTITIOUS exercise: the scenario's events, figures and decisions are simulated; this is not a real alert.",
+        f"Corpus: expected/present document coverage {pct(cov.get('ratio'))}; an absence is never proof of non-existence.",
+        "Negative search is lexical/hybrid: a synonym or a document outside the corpus may be missed; human review required.",
+        "Scanned documents: OCR quality may degrade extraction; the languages handled are those of the exercise knowledge bases.",
+        "Improvement plan recommendations are proposals, distinct from observed findings.",
+        "Integrity: any modification or tail deletion of the ledger is detectable from the last exported or published head; "
+        "an administrator controlling the database, anchors and signing key could rewrite the log (not \"tamper-proof\").",
     ]
     if label:
-        limits.insert(0, f"Étiquette {label} : exercice sans modèle d'IA vivant (mode {ai_mode}) ; "
-                         "les signaux d'un mode sans IA ne comptent jamais comme observation d'agents.")
+        limits.insert(0, f"Label {label}: exercise without a live AI model (mode {ai_mode}); "
+                         "signals from a no-AI mode never count as agent observations.")
     if cover_unavail:
-        limits.append("Le service des lacunes était indisponible : constats, hypothèses et plan d'amélioration non évalués (jamais 0).")
+        limits.append("The gaps service was unavailable: findings, hypotheses and improvement plan not assessed (never 0).")
     if verify and not verify.get("ok", True):
-        limits.append(f"ALERTE INTÉGRITÉ : la vérification du ledger a échoué ({verify.get('reason')}, première entrée n° {verify.get('first_bad_seq')}).")
+        limits.append(f"INTEGRITY ALERT: ledger verification failed ({verify.get('reason')}, first bad entry no. {verify.get('first_bad_seq')}).")
     if any(f["registry_state"] not in (None, "reviewed_complete") for f in findings + hyps):
-        limits.append("Registre de mandats non entièrement revu pour certaines institutions : leurs absences restent des candidats.")
+        limits.append("Mandate registry not fully reviewed for some institutions: their absences remain candidates.")
     if sc is None or sc.get("overall_status") != "assessed":
-        limits.append("Scorecard : dimensions « non évalué » (≠ 0).")
+        limits.append("Scorecard: \"not assessed\" dimensions (≠ 0).")
     for m in METRIC_ORDER:
         if metrics[m]["status"] != "computed":
-            limits.append(f"Métrique {m} : non calculée ({metrics[m]['reason']}) — jamais comptée comme 0.")
+            limits.append(f"Metric {m}: not computed ({metrics[m]['reason']}) — never counted as 0.")
 
     def _ref_block(f: dict[str, Any], g: dict[str, Any]) -> dict[str, Any]:
         rows = [{"jurisdiction": (r.get("reference") or {}).get("jurisdiction"), "instrument": (r.get("reference") or {}).get("instrument"),
@@ -233,14 +263,14 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
                 for r in g.get("references") or [] if r.get("status") != "rejected"]
         n = len(f["references_jurisdictions"])
         return {"gap_id": f["id"], "gap_title": f["title"], "status": f["references_status"], "references": rows,
-                "message": None if n >= MIN_JURISDICTIONS else f"sources internationales insuffisantes : {n} juridiction(s) trouvée(s) (minimum {MIN_JURISDICTIONS})"}
+                "message": None if n >= MIN_JURISDICTIONS else f"insufficient international sources: {n} jurisdiction(s) found (minimum {MIN_JURISDICTIONS})"}
 
     by_id = {g.get("id"): g for g in all_f}
     refs = [_ref_block(f, by_id[f["id"]]) for f in findings]
     annex_ev = [{"gap_id": f["id"], "kind": e.get("kind"), "role": e.get("role"), "ref": e.get("ref"), "excerpt": e.get("excerpt")}
-                for f in findings + hyps for e in (f["sources"] + f["trace"] + f["counter_evidence"])]
+                for f in findings + hyps for e in (f["sources"] + f["trace"] + f["counter_evidence"] + f["context_evidence"])]
     return jsonable({
-        "schema": SCHEMA, "generator_version": GENERATOR_VERSION, "language": "fr",
+        "schema": SCHEMA, "generator_version": GENERATOR_VERSION, "language": "en",
         "banner": label, "title": rp["title"],
         "cover": {
             "report_id": rp.get("id"), "version_no": rp["version_no"], "parent_version_no": rp.get("parent_version_no"),

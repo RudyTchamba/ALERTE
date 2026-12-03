@@ -105,7 +105,7 @@ class KnowledgeRuntime:
         kb = session.scalar(select(KnowledgeBase).where(KnowledgeBase.id == kb_id,
                                                         KnowledgeBase.workspace_id == workspace_id))
         if kb is None:
-            raise NotFound("base de connaissances introuvable", code="kb.not_found")
+            raise NotFound("knowledge base not found", code="kb.not_found")
         ver = session.scalar(select(KBVersion).where(KBVersion.kb_id == kb_id).order_by(KBVersion.version_no.desc()).limit(1))
         n_docs = session.scalar(select(func.count()).select_from(Document).where(Document.kb_id == kb_id)) or 0
         n_chunks = session.scalar(select(func.count()).select_from(Chunk).where(Chunk.kb_id == kb_id)) or 0
@@ -157,6 +157,12 @@ class KnowledgeRuntime:
         n = len(rows)
         return {"ratio": (present / n) if n else None, "expected": n, "present": present, "missing": missing}
 
+    @staticmethod
+    def term_roots(text: str) -> frozenset[str]:
+        """Racines des termes de contenu d'un texte (même analyseur que la requête lexicale) : mesure de couverture par terme (gaps)."""
+        from .textproc import analyze
+        return frozenset(analyze(text or "", for_query=True).split())
+
     def document_meta(self, session: Session, document_version_id: str) -> dict | None:
         row = session.execute(select(DocumentVersion, Document).join(Document, Document.id == DocumentVersion.document_id)
                               .where(DocumentVersion.id == document_version_id)).first()
@@ -178,12 +184,12 @@ class KnowledgeRuntime:
                 info.update(chunks=chunks, fts_rows=fts)
                 if chunks != fts:
                     info["ok"] = False
-                    info["error"] = "index FTS5 désynchronisé : lancer reindex"
+                    info["error"] = "FTS5 index out of sync: run reindex"
         except Exception as exc:  # noqa: BLE001
             info.update(ok=False, fts5=False, error=str(exc)[:200])
         emb = self.embedder
         if isinstance(emb, UnavailableEmbedder):
-            info["embedder"] = {"configured": False, "mode": "degraded (lexical seul)"}
+            info["embedder"] = {"configured": False, "mode": "degraded (lexical only)"}
         else:
             info["embedder"] = {"configured": True, "model": emb.fingerprint.model,
                                 "fixture": emb.fingerprint.model.startswith("fixture")}

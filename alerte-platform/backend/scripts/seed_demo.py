@@ -54,7 +54,7 @@ class Api:
                     sys.exit(f"job {job_id}: {j}")
                 return j
             time.sleep(0.3)
-        sys.exit("délai dépassé")
+        sys.exit("timeout")
 
 
 def main() -> int:
@@ -62,16 +62,16 @@ def main() -> int:
     ap.add_argument("--api", default="http://localhost:8000")
     ap.add_argument("--token", default=None)
     ap.add_argument("--ai-mode", choices=["scripted", "ai"], default="scripted",
-                    help="`ai` : agents pilotés par le serveur de génération configuré (ALERTE_LLM_BASE_URL côté backend)")
-    ap.add_argument("--sim-timeout", type=float, default=180, help="durée maximale d'attente de la simulation (s)")
-    ap.add_argument("--no-simulation", action="store_true", help="ne joue pas l'exercice scripté (données de configuration seulement)")
+                    help="`ai`: agents driven by the configured generation server (ALERTE_LLM_BASE_URL on the backend side)")
+    ap.add_argument("--sim-timeout", type=float, default=180, help="maximum wait for the simulation (s)")
+    ap.add_argument("--no-simulation", action="store_true", help="do not play the scripted exercise (configuration data only)")
     a = ap.parse_args()
 
     api = Api(a.api, a.token)
     if not a.token:
-        ws = api.call("POST", "/workspaces", json={"name": "Démo ALERTE"}, headers={})
+        ws = api.call("POST", "/workspaces", json={"name": "ALERTE Demo"}, headers={})
         api.h = {"Authorization": f"Bearer {ws['owner_token']}"}
-        print(f"Espace créé. JETON PROPRIÉTAIRE (affiché une seule fois) : {ws['owner_token']}")
+        print(f"Workspace created. OWNER TOKEN (displayed only once): {ws['owner_token']}")
     fac = {"Authorization": "Bearer " + api.call("POST", "/tokens", json={"role": "facilitator", "label": "demo"})["token"]}
 
     country = api.call("POST", "/countries", json={"code": "DEM", "name": "Demoland"})["id"]
@@ -80,18 +80,18 @@ def main() -> int:
                        ("TEL", "Autorité de régulation des télécommunications")):
         inst[code] = api.call("POST", "/institutions", json={"code": code, "name": name, "kind": "agency", "country_id": country})["id"]
 
-    kb = api.call("POST", "/knowledge-bases", json={"name": "Corpus national (démo)", "kind": "national", "languages": ["fr"]})["id"]
+    kb = api.call("POST", "/knowledge-bases", json={"name": "National corpus (demo)", "kind": "national", "languages": ["fr"]})["id"]
     up = api.call("POST", f"/knowledge-bases/{kb}/documents", files={"file": ("loi-2021-12.txt", LAW.encode())},
                   data={"title": "Loi 2021-12 (exemple)", "jurisdiction": "DEM"})
     api.wait_job(up["job"]["id"])
     emb = api.call("POST", f"/knowledge-bases/{kb}/embed", json={}, ok=(200, 201, 202, 503))
     if emb and emb.get("error"):
-        print("AVERTISSEMENT : serveur d'embeddings non configuré — la démo continue en recherche lexicale seule (mode dégradé).")
+        print("WARNING: embeddings server not configured — the demo continues with lexical search only (degraded mode).")
     elif emb and emb.get("job"):
         api.wait_job(emb["job"]["id"])
     chunks = api.call("GET", f"/documents/{up['document']['id']}/versions/1/chunks")["items"]
     art12 = next(c for c in chunks if c["article"] and "12" in c["article"])
-    api.call("POST", f"/knowledge-bases/{kb}/publish", json={"note": "v1 démo"})
+    api.call("POST", f"/knowledge-bases/{kb}/publish", json={"note": "demo v1"})
 
     api.call("POST", "/actions", json={"code": "broadcast_public_alert", "label": "Diffuser l'alerte aux populations", "domain": "alerte",
                                        "derivation": "referential", "reference_note": "Loi 2021-12, art. 33 (obligation des opérateurs)"})
@@ -105,7 +105,7 @@ def main() -> int:
     # Revue du registre : l'absence de mandat n'est une lacune QUE si un humain déclare le registre complet.
     for code in ("MET", "DPC", "TEL"):
         api.call("PUT", f"/institutions/{inst[code]}/registry-review", json={
-            "status": "reviewed_complete", "note": "Démo : registre déclaré complet par l'auteur de la démonstration."})
+            "status": "reviewed_complete", "note": "Demo: registry declared complete by the author of the demonstration."})
 
     agents = {}
     for code in inst:
@@ -124,11 +124,11 @@ def main() -> int:
 
     ex = api.call("POST", "/exercises", headers=fac, json={
         "scenario_id": sc, "ai_mode": a.ai_mode,
-        "title": "Exercice de démonstration (scripted, SANS IA)" if a.ai_mode == "scripted" else "Exercice de démonstration (modèle réel)"})["id"]
+        "title": "Demonstration exercise (scripted, NO AI)" if a.ai_mode == "scripted" else "Demonstration exercise (real model)"})["id"]
     api.call("PUT", f"/exercises/{ex}/seats", headers=fac, json={"seats": [
         {"code": c, "institution_id": inst[c], "agent_id": agents[c], "controller": "agent"} for c in ("MET", "DPC")]})
     api.call("POST", f"/exercises/{ex}/ready", headers=fac)
-    print(f"Exercice préparé : {ex}")
+    print(f"Exercise prepared: {ex}")
 
     if not a.no_simulation:
         api.call("POST", f"/exercises/{ex}/commands", headers=fac, json={"kind": "start", "args": {}})
@@ -139,12 +139,12 @@ def main() -> int:
             if state in ("completed", "stopped", "failed", "interrupted"):
                 break
             time.sleep(0.5)
-        print(f"Simulation : état final = {state}")
+        print(f"Simulation: final state = {state}")
         api.call("POST", f"/exercises/{ex}/detect-gaps", headers=fac)
-        rep = api.call("POST", f"/exercises/{ex}/reports", headers=fac, json={"title": "Rapport de démonstration", "language": "fr"})
+        rep = api.call("POST", f"/exercises/{ex}/reports", headers=fac, json={"title": "Demonstration report", "language": "fr"})
         api.wait_job(rep["job"]["id"])
-        print("Lacunes détectées et rapport généré.")
-    print("Terminé. Ouvrez http://localhost:5173/access et collez le jeton propriétaire.")
+        print("Gaps detected and report generated.")
+    print("Done. Open http://localhost:5173/access and paste the owner token.")
     return 0
 
 

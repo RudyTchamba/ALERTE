@@ -38,13 +38,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-frontend", action="store_true")
-    ap.add_argument("--host", action="store_true", help="expose le frontend sur le réseau local (téléphones)")
+    ap.add_argument("--host", action="store_true", help="expose the frontend on the local network (phones)")
     ap.add_argument("--data-dir", default=str(BACKEND / "data"))
     args = ap.parse_args()
 
     vpy = BACKEND / ".venv" / ("Scripts/python.exe" if IS_WIN else "bin/python")
     if not vpy.exists():
-        print("venv absent : lancez d'abord `python scripts/setup.py`", file=sys.stderr)
+        print("venv missing: run `python scripts/setup.py` first", file=sys.stderr)
         return 2
     env = {**os.environ, "ALERTE_DATA_DIR": args.data_dir, "PYTHONUTF8": "1"}
     flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WIN else {"start_new_session": True}
@@ -58,10 +58,10 @@ def main() -> int:
             vite = [npm, "run", "dev"] + (["--", "--host"] if args.host else [])
             procs.append(subprocess.Popen(vite, cwd=FRONTEND, env=env, **flags))
         else:
-            print("npm introuvable : frontend non lancé (activez Node avec nvm).")
-    print(f"API : http://localhost:{args.port}/api/v1/docs   |   Frontend : http://localhost:5173")
+            print("npm not found: frontend not started (activate Node with nvm).")
+    print(f"API: http://localhost:{args.port}/api/v1/docs   |   Frontend: http://localhost:5173")
     if args.host:
-        print(f"Réseau local (téléphones) : http://{lan_ip()}:5173  — ouvrez l'interface via cette adresse pour que les QR codes fonctionnent")
+        print(f"Local network (phones): http://{lan_ip()}:5173  — open the interface through this address so the QR codes work")
 
     def stop(*_a) -> None:
         for p in procs:

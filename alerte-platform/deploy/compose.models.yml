@@ -1,19 +1,19 @@
-# Machine d'INFÉRENCE : serveur(s) de modèles compatible(s) OpenAI. Indépendant de compose.app.yml (même machine ou non).
+# INFERENCE machine: OpenAI-compatible model server(s). Independent of compose.app.yml (same machine or not).
 #
-# 1) Ollama (CPU, ou GPU avec compose.models.gpu.yml) — simple, fonctionne sous Linux, Windows et macOS :
+# 1) Ollama (CPU, or GPU with compose.models.gpu.yml): simple, runs on Linux, Windows and macOS:
 #      docker compose -f deploy/compose.models.yml up -d ollama
 #      docker compose -f deploy/compose.models.yml exec ollama ollama pull bge-m3
-#      docker compose -f deploy/compose.models.yml exec ollama ollama pull <modèle de génération choisi>   # ex. qwen2.5:14b-instruct (tag à vérifier : `ollama list`)
+#      docker compose -f deploy/compose.models.yml exec ollama ollama pull <chosen generation model>   # e.g. qwen2.5:14b-instruct (check the tag with `ollama list`)
 #      curl http://localhost:11434/v1/models
-# 2) vLLM (GPU NVIDIA, Linux ou WSL2) — profil « vllm » : VLLM_MODEL=<nom exact du modèle HF> docker compose -f deploy/compose.models.yml --profile vllm up -d vllm
-#    (modèle par défaut Qwen/Qwen2.5-14B-Instruct-AWQ = celui du script AWS existant ; à remplacer par le modèle réellement retenu)
+# 2) vLLM (NVIDIA GPU, Linux or WSL2), profile "vllm": VLLM_MODEL=<exact Hugging Face model name> docker compose -f deploy/compose.models.yml --profile vllm up -d vllm
+#    (default model Qwen/Qwen2.5-14B-Instruct-AWQ = the one of the AWS script; replace it with the model you actually choose)
 services:
   ollama:
     image: ollama/ollama:latest
     ports:
-      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"   # local seulement (Ollama n'a pas d'authentification) ; pour un accès réseau : tunnel SSH, ou changer 127.0.0.1 en connaissance de cause + pare-feu
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"   # local only (Ollama has no authentication); for network access use an SSH tunnel, or change 127.0.0.1 knowingly and add a firewall rule
     environment:
-      # Contexte par défaut d'Ollama : 4 096 jetons sans GPU puissant ; les prompts d'ALERTE vont jusqu'à ~4 000 + 1 024 en sortie -> 8 192 minimum.
+      # Ollama's default context is 4 096 tokens without a large GPU; ALERTE prompts reach about 4 000 + 1 024 output tokens, so 8 192 is the minimum.
       OLLAMA_CONTEXT_LENGTH: "${OLLAMA_CONTEXT_LENGTH:-8192}"
     volumes:
       - ollama-models:/root/.ollama
@@ -21,14 +21,14 @@ services:
 
   vllm:
     profiles: ["vllm"]
-    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.8.5}      # version figée comme scripts/aws/setup_vllm.sh ; un modèle plus récent peut exiger une version plus récente (à vérifier)
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.8.5}      # version pinned like scripts/aws/setup_vllm.sh; a more recent model may need a newer version (to check)
     command: >
       --model ${VLLM_MODEL:-Qwen/Qwen2.5-14B-Instruct-AWQ}
       --served-model-name ${VLLM_MODEL}
       --max-model-len ${VLLM_MAX_MODEL_LEN:-8192}
       --gpu-memory-utilization ${VLLM_GPU_UTILIZATION:-0.90}
     ports:
-      - "127.0.0.1:${VLLM_PORT:-8001}:8000"             # local seulement : y accéder par tunnel SSH ou reverse proxy, jamais exposé tel quel à Internet
+      - "127.0.0.1:${VLLM_PORT:-8001}:8000"             # local only: reach it through an SSH tunnel or a reverse proxy, never expose it as is to the Internet
     volumes:
       - hf-cache:/root/.cache/huggingface
     ipc: host

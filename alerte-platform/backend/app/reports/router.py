@@ -21,7 +21,7 @@ Write = require_role("facilitator")
 def _guard(ctx: AppContext, session: Session, p: Principal, exercise_id: str) -> None:
     g = ctx.services.get("exercise_guard")
     if g is None:
-        raise NotFound("exercice introuvable")
+        raise NotFound("exercise not found")
     g(session, p, exercise_id)
 
 
@@ -74,7 +74,7 @@ async def import_report(file: UploadFile = File(...), title: str = Form(...), ex
         _guard(ctx, session, p, exercise_id)
     data = await file.read(ctx.settings.upload_max_mb * 1024 * 1024 + 1)
     if len(data) > ctx.settings.upload_max_mb * 1024 * 1024:
-        raise AppError("fichier trop volumineux", status_code=413, code="upload.too_large")
+        raise AppError("file too large", status_code=413, code="upload.too_large")
     r = service.import_report(ctx, session, p.workspace_id, title=title, filename=file.filename or "", data=data,
                               exercise_id=exercise_id, confidentiality=confidentiality, original_date=original_date,
                               source_note=source_note, by=_who(p))
@@ -104,7 +104,7 @@ def download_original(report_id: str, p: Principal = Depends(Read), session: Ses
                       ctx: AppContext = Depends(get_ctx)):
     r = service.get_report(session, p.workspace_id, report_id)
     if r.kind != "imported" or not r.document_sha256:
-        raise NotFound("aucun document original pour ce rapport")
+        raise NotFound("no original document for this report")
     name = (r.document_filename or "document").replace('"', "")
     return Response(ctx.blobs.read_bytes(r.document_sha256), media_type=r.document_media_type or "application/octet-stream",
                     headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-SHA256": r.document_sha256})
@@ -154,7 +154,7 @@ def generate(exercise_id: str, body: GenerateIn | None = None, p: Principal = De
     ws, who = p.workspace_id, _who(p)
 
     def job(jc: Any) -> dict[str, Any]:
-        jc.update(0.1, "assemblage du rapport")
+        jc.update(0.1, "assembling the report")
         with jc.session() as s:
             v = service.generate_version(ctx, s, ws, exercise_id, title=body.title, report_id=body.report_id,
                                          confidentiality=body.confidentiality, by=who)

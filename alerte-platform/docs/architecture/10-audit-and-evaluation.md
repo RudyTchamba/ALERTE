@@ -1,100 +1,108 @@
-# 10 — Audit, traçabilité et évaluation
+# 10 — Audit, Traceability and Evaluation
 
-> Pratiques : BP-13, 34, 35. Critère officiel C4 : « transparency of agent reasoning through logs, chain-of-thought traces, and source attribution ». Décision : ADR 003 (ledger = journal et flux SSE).
+> Status: design document written in November 2026, before and during implementation. Where it differs from the code or from [docs/ALERTE_TESTING_GUIDE.md](../ALERTE_TESTING_GUIDE.md), the code and the guide prevail.
 
-## 10.1 Principe : auditer des actes vérifiables, pas un raisonnement privé
+> Official criterion C4: "transparency of agent reasoning through logs, chain-of-thought traces, and source attribution". Decision: the ledger is both the journal and the source of the SSE stream.
 
-| Ce qu'ALERTE enregistre | Ce qu'ALERTE n'exige pas |
+## 10.1 Principle: audit verifiable acts, not private reasoning
+
+| What ALERTE records | What ALERTE does not require |
 |---|---|
-| Entrées exactes de chaque appel de modèle (contexte, requêtes, chunks récupérés **avec scores**) | La divulgation du « raisonnement interne » du modèle (non fidèle, non vérifiable) |
-| Sortie brute du modèle, sa validation, ses rejets et relances | — |
-| Actions (outils) et leurs résultats ; décisions structurées avec **sources vérifiées** | — |
-| **`rationale` public** : justification ≤ 280 caractères *produite comme champ de l'action* (déclarée, donc contrôlable et conservée) | — |
+| The exact inputs of each model call (context, queries, retrieved chunks **with scores**) | Disclosure of the model's "internal reasoning" (unfaithful, unverifiable) |
+| The raw model output, its validation, its rejections and retries | — |
+| Actions (tools) and their results; structured decisions with **verified sources** | — |
+| **Public `rationale`**: justification ≤ 280 characters *produced as a field of the action* (declared, hence controllable and kept) | — |
 
-C'est la réponse au critère « chain-of-thought traces » : une **trace de décision** complète et rejouable, plus fiable qu'un récit de raisonnement. À expliquer en une diapositive pour le jury.
+This is the answer to the "chain-of-thought traces" criterion: a complete, replayable **decision trace**, more reliable than a narrative of reasoning. To be explained on one slide for the jury.
 
-## 10.2 Catalogue d'événements (contrat central — figé en premier, cf. doc 14)
+## 10.2 Event catalogue (central contract — frozen first)
 
-Champs communs : `seq`, `exercise_id`, `type`, `actor` (`system | coord | facilitator | seat:<code> | human:<nom> | legal`), `seat_id?`, `sim_time`, `real_time` (UTC), `visibility`, `payload` (JSON), `prev_hash`, `hash`.
+Common fields: `seq`, `exercise_id`, `type`, `actor` (`system | coord | facilitator | seat:<code> | human:<name> | legal`), `seat_id?`, `sim_time`, `real_time` (UTC), `visibility`, `payload` (JSON), `prev_hash`, `hash`.
 
-| Type | Quand | Payload (clés principales) | Visibilité |
+In the code the 15 types are defined in `backend/app/audit/events.py`; the visibility values are `public`, `board`, `seat` and `audit`.
+
+| Type | When | Payload (main keys) | Visibility |
 |---|---|---|---|
-| `SNAPSHOT` | Au lancement | `snapshot_sha256`, `kb_versions`, `ai_mode` (`ai \| scripted \| cassette`), `readiness` | audit |
-| `STATE` | Changement d'état | `from`, `to`, `reason` | public |
-| `INJECT` | Libération d'un événement | `inject_id`, `title`, `body`, `recipients[]`, `tags`, `fault_mode`, `surprise` | public (ou seat si ciblé) |
-| `SEAT` | Affectation/bascule | `seat`, `from`, `to`, `human_name?`, `reason` | board |
-| `RETRIEVAL` | Recherche d'un siège | `query`, `scope_hash`, `hits[{chunk_id, score, rank}]`, `signals` | seat |
-| `LLM_CALL` | Appel de modèle | `provider`, `model`, `params`, `prompt_sha256`, `response_sha256`, `tokens_in/out`, `ms`, `step_key`, `valid`, `retry` — **prompt et réponse complets dans `blob`** | audit |
-| `TOOL_CALL` | Action de l'agent | `tool`, `args`, `rationale`, `result_ref`, `ok`, `error?` | seat |
-| `BOARD` | Message sur le tableau | `msg_id`, `from`, `to`, `type`, `body`, `in_reply_to`, `reply_status` | board |
-| `DECISION` | Décision enregistrée | décision complète (`outcome`, `legal_basis[]`, `confidence`, `options`, `gap_flags`, `rationale`, `status`) | public (selon exercice) |
-| `CITATION_CHECK` | Contrôle de citation | `decision_id\|answer_id`, par citation `{chunk_id, pass, reason}` | audit |
-| `GAP` | Candidat ou signal | `origin` (`rule \| coordinator \| agent_hypothesis`), `gap_id?`, `signal`, `code`, `evidence_refs[]` | public pour les constats, audit pour les signaux |
-| `HUMAN` | Action d'un humain | `task_id`, `kind` (`task_opened \| submitted \| expired`), `by` | seat/audit |
-| `FACILITATOR` | Commande de l'animateur | `command`, `args` | audit |
-| `CORRECTION` | Correction | `corrects_seq`, `reason`, `replacement?` — **l'entrée corrigée reste** | audit |
-| `ERROR` | Échec | `component`, `message`, `next_action` (ex. « fallback decide », « pause ») | audit |
+| `SNAPSHOT` | At launch | `snapshot_sha256`, `kb_versions`, `ai_mode` (`ai \| scripted \| cassette`), `readiness` | audit |
+| `STATE` | State change | `from`, `to`, `reason` | public |
+| `INJECT` | Release of an event | `inject_id`, `title`, `body`, `recipients[]`, `tags`, `fault_mode`, `surprise` | public (or seat if targeted) |
+| `SEAT` | Assignment/switch | `seat`, `from`, `to`, `human_name?`, `reason` | board |
+| `RETRIEVAL` | Search by a seat | `query`, `scope_hash`, `hits[{chunk_id, score, rank}]`, `signals` | seat |
+| `LLM_CALL` | Model call | `provider`, `model`, `params`, `prompt_sha256`, `response_sha256`, `tokens_in/out`, `ms`, `step_key`, `valid`, `retry` — **full prompt and response in `blob`** | audit |
+| `TOOL_CALL` | Agent action | `tool`, `args`, `rationale`, `result_ref`, `ok`, `error?` | seat |
+| `BOARD` | Message on the board | `msg_id`, `from`, `to`, `type`, `body`, `in_reply_to`, `reply_status` | board |
+| `DECISION` | Recorded decision | full decision (`outcome`, `legal_basis[]`, `confidence`, `options`, `gap_flags`, `rationale`, `status`) | public (depending on the exercise) |
+| `CITATION_CHECK` | Citation check | `decision_id\|answer_id`, per citation `{chunk_id, pass, reason}`; for agent decisions and adviser answers also `presented[]` (ordered, what the prompt really showed), `prompt_version`, `prompt_level`, `prompt_over_budget`, `removed_guaranteed[]` | audit |
+| `GAP` | Candidate or signal | `origin` (`rule \| coordinator \| agent_hypothesis`), `gap_id?`, `signal`, `code`, `evidence_refs[]` | public for findings, audit for signals |
+| `HUMAN` | Action of a human | `task_id`, `kind` (`task_opened \| submitted \| expired`), `by` | seat/audit |
+| `FACILITATOR` | Facilitator command | `command`, `args` | audit |
+| `CORRECTION` | Correction | `corrects_seq`, `reason`, `replacement?` — **the corrected entry remains** | audit |
+| `ERROR` | Failure | `component`, `message`, `next_action` (e.g. "fallback decide", "pause") | audit |
 
-Chaque événement porte des **données de provenance** (version du moteur, `step_key`, référence au modèle). Les prompts/réponses étant volumineux, ils vont dans `blob` (adressés par SHA-256) ; le ledger conserve leur empreinte (la chaîne couvre donc leur contenu).
+Each event carries **provenance data** (engine version, `step_key`, model reference). Since prompts/responses are voluminous, they go into `blob` (addressed by SHA-256); the ledger keeps their fingerprint (the chain therefore covers their content).
 
-## 10.3 Chaîne de hachage
+## 10.3 Hash chain
 
 ```
 canon(e)  = RFC8785_JCS({ exercise_id, seq, type, actor, seat_id, sim_time, real_time, visibility, payload })
-hash(e)   = SHA256( prev_hash || 0x0A || canon(e) )                # chaînage, séparation de domaine
-genesis   = SHA256( "ALERTE-LEDGER-v1:" || exercise_id || ":" || snapshot_sha256 )   # prev_hash de seq=1
+hash(e)   = SHA256( prev_hash || 0x0A || canon(e) )                # chaining, domain separation
+genesis   = SHA256( "ALERTE-LEDGER-v1:" || exercise_id )           # prev_hash of seq=1
 ```
 
-* `seq` strictement croissant, **sans trou** ; écriture sous `BEGIN IMMEDIATE` dans la **même transaction** que l'action métier (BP-10/13).
-* **Triggers SQLite** `BEFORE UPDATE/DELETE` sur `ledger_event` (refus) — défense contre les erreurs applicatives, pas contre un administrateur.
+The first `SNAPSHOT` event carries `snapshot_sha256`, which binds the snapshot to the chain. (The initial design also put `snapshot_sha256` into the genesis hash; the code, `backend/app/audit/ledger.py`, hashes only the prefix and the exercise id.)
 
-### Empreinte de rejeu (`replay_digest`) — distincte de la tête de chaîne
+* `seq` strictly increasing, **gap-free**; written in the **same transaction** as the business action, under a per-exercise write lock held until commit (the initial design called for `BEGIN IMMEDIATE`; the code uses the lock described in `ledger.py`).
+* **SQLite triggers** `BEFORE UPDATE/DELETE` on `ledger_event` (refusal) — a defence against application errors, not against an administrator.
 
-La **tête de chaîne** couvre *tout* (dont `real_time`, durées `ms`, identifiants ULID propres à l'exécution) : elle sert à détecter l'altération, pas à comparer deux exécutions. Pour la reproductibilité (rejeu cassette, golden test) on calcule une **projection stable** de chaque événement : `(seq, type, actor_code, seat_code, sim_time, visibility, payload_stable)` où `payload_stable` retire `ms`, `real_time`, les latences, et remplace chaque identifiant d'entité (ULID) par son **ordinal d'apparition** dans l'exercice ; les contenus (prompts, réponses, décisions, citations) sont conservés. `replay_digest = SHA256` chaîné sur ces projections. **Deux exécutions du même snapshot avec la même cassette doivent produire le même `replay_digest`** ; l'`exercise_id` n'intervient pas. La tête de chaîne, elle, diffère à chaque exécution (attendu).
+### Replay fingerprint (`replay_digest`) — distinct from the chain head
 
-### Vérification (`GET /exercises/{id}/ledger/verify`)
+The **chain head** covers *everything* (including `real_time`, `ms` durations, run-specific ULID identifiers): it serves to detect tampering, not to compare two runs. For reproducibility (cassette replay, golden test) a **stable projection** of each event is computed: `(seq, type, actor_code, seat_code, sim_time, visibility, payload_stable)` where `payload_stable` removes `ms`, `real_time`, latencies, and replaces each entity identifier (ULID) by its **ordinal of appearance** in the exercise; the contents (prompts, responses, decisions, citations) are kept. `replay_digest = SHA256` chained over these projections. **Two runs of the same snapshot with the same cassette must produce the same `replay_digest`**; the `exercise_id` plays no part. The chain head, for its part, differs at each run (expected).
 
-1. Recalcule `hash` de chaque événement dans l'ordre ; compare à `hash` stocké et vérifie `prev_hash` ; 2. vérifie l'absence de trou de `seq` ; 3. recalcule les empreintes des `blob` référencés ; 4. compare la **tête** (dernier `seq`, `hash`) aux **ancres** : table `ledger_anchor` + fichier d'ancre `data/anchors/<exercise>.jsonl` (ajout seul, écrit à la fin de chaque tour ; **sur le même volume que la base : ce n'est pas une ancre externe**) + tête incluse dans chaque rapport ; 5. résultat : `{ok, checked, first_bad_seq?, anchor_mismatch?, truncated_after_anchor?}` → **« intact »** ou **« première entrée altérée n° N »**.
+### Verification (`GET /exercises/{id}/ledger/verify`)
 
-### Détection de modification et de troncature
+1. Recompute the `hash` of each event in order; compare with the stored `hash` and check `prev_hash`; 2. check there is no `seq` gap; 3. recompute the fingerprints of the referenced `blob`s; 4. compare the **head** (last `seq`, `hash`) with the **anchors**: table `ledger_anchor` + anchor file `data/anchors/<exercise>.jsonl` (append-only, written at the end of each round; **on the same volume as the database: this is not an external anchor**) + head included in each report; 5. result: `{ok, checked, first_bad_seq?, anchor_mismatch?, truncated_after_anchor?}` → **"intact"** or **"first altered entry no. N"**.
 
-| Attaque | Détectée par |
+### Detection of modification and truncation
+
+| Attack | Detected by |
 |---|---|
-| Modification d'un événement | Hash recalculé ≠ stocké, ou chaîne rompue à `seq` N |
-| Suppression d'un événement au milieu | Trou de `seq` / `prev_hash` incohérent |
-| **Suppression de fin** | Ancre : `seq_ancre > seq_max` ou hash de l'ancre absent → « tronqué après l'ancre » (P0 : ancre en base + fichier sur le même volume + tête dans chaque rapport exporté ; P1 : tête **signée Ed25519** exportée **hors serveur**, clé hors base) |
-| Réécriture complète de la chaîne | **Non détectable** si l'attaquant maîtrise base, fichiers d'ancre et clé — limite assumée |
+| Modification of an event | Recomputed hash ≠ stored, or chain broken at `seq` N |
+| Deletion of an event in the middle | `seq` gap / inconsistent `prev_hash` |
+| **Deletion at the end** | Anchor: `anchor_seq > max_seq` or anchor hash absent → "truncated after the anchor" (P0: anchor in the database + file on the same volume + head in each exported report; P1: **Ed25519-signed** head exported **off the server**, key outside the database) |
+| Complete rewrite of the chain | **Not detectable** if the attacker controls the database, the anchor files and the key — accepted limit |
 
-**Formulation honnête (à publier dans la page Audit et le rapport)** : « *Toute modification ou suppression de fin est détectable à partir de la dernière tête exportée ou publiée. Un administrateur qui contrôle à la fois la base, les fichiers d'ancre et la clé de signature peut réécrire le journal ; pour s'en prémunir, exporter la tête signée hors du serveur.* » On ne dit pas « infalsifiable ».
+Implementation note: Ed25519-signed anchors exist in the code (`backend/app/audit/signing.py`; public key at `GET /ledger/public-key`; test `test_signed_anchors_verify_and_tampered_anchor_is_detected` in `backend/tests/test_ledger.py`). Exporting the signed head off the server remains an operator action.
 
-## 10.4 Rejeu et trace de décision
+**Honest wording (to publish in the Audit page and the report)**: "*Any modification or deletion at the end is detectable from the last exported or published head. An administrator who controls the database, the anchor files and the signing key at the same time can rewrite the journal; to guard against this, export the signed head off the server.*" We do not say "tamper-proof".
 
-| Fonction | Détail |
+## 10.4 Replay and decision trace
+
+| Function | Detail |
 |---|---|
-| Rejeu de lecture | `GET /exercises/{id}/replay?until_seq=N` : état reconstruit (boîtes, tableau, décisions, lacunes) sans modèle ; curseur temporel ; « voir ce que chaque siège savait » |
-| Ré-exécution cassette | Cf. doc 08 §8.14 ; compare le `replay_digest` (test de reproductibilité) |
-| **Trace de décision** (page Audit → une décision) | Parcours : *contexte fourni* (boîte, tableau) → *requêtes et chunks (scores)* → *sortie brute du modèle* → *validation Pydantic* → *citations : pass/fail avec raison* → *relance éventuelle* → *décision enregistrée* → *lacunes liées* ; lien vers chaque chunk (page/article/extrait). Pas de chaîne de pensée privée |
-| Journal d'erreurs | Repli, relances, budget, pannes (démonstration de robustesse) |
-| Export | Ledger en JSONL (avec empreintes) pour vérification **hors** ALERTE (script `verify_ledger.py` indépendant, **à fournir** dans le dépôt) |
+| Read replay | State rebuilt (boxes, board, decisions, gaps) from the stored events, without a model; time cursor; "see what each seat knew". In the implementation, the Audit page rebuilds the state at a ledger position by re-reading the events returned by `GET /exercises/{id}/ledger`; the endpoint `GET /exercises/{id}/replay?until_seq=N` imagined in the design does not exist (planned, not implemented) |
+| Cassette re-execution | See doc 08 §8.14; compares the `replay_digest` (reproducibility test); the digest is exposed by `GET /exercises/{id}/replay-digest` |
+| **Decision trace** (Audit page → a decision) | Path: *context provided* (box, board) → *queries and chunks (scores)* → *raw model output* → *Pydantic validation* → *citations: pass/fail with reason* → *possible retry* → *recorded decision* → *linked gaps*; link to each chunk (page/article/excerpt). No private chain of thought |
+| Error journal | Fallback, retries, budget, failures (robustness demonstration) |
+| Export | Ledger as JSONL (with fingerprints, `GET /exercises/{id}/ledger/export`) for verification **outside** ALERTE. An independent script `scripts/verify_ledger.py` was planned but does not exist (planned, not implemented); the only related script in the repository is `backend/scripts/ledger_tamper_demo.py`, which demonstrates that tampering is detected (GUIDE section 15.7) |
 
-## 10.5 Évaluation : métriques T1–T6 (Spec L883-894) et protocoles
+## 10.5 Evaluation: metrics T1–T6 (Spec L883-894) and protocols
 
-| Cible | Protocole mesuré | Seuil | Données | Où | Prio |
+| Target | Measured protocol | Threshold | Data | Where | Prio |
 |---|---|---|---|---|---|
-| **T1 Retrieval** | Jeu de ≥ 40 questions à réponse connue ; le bon document **et** le bon article dans le top 5 | ≥ 80 % (32/40) | `eval_question` (KB) ; répartition suggérée 20/10/10 (national / EAU / mondial) | `evaluation.t1` ; calcule aussi MRR, nDCG, recall@10 | P1 |
-| **T2 Citations** | `pass` / total des `CITATION_CHECK` de l'exercice | ≥ 95 % | ledger | automatique | P0 |
-| **T3 Lacunes prévues** | Part des `eval_fixture` du scénario retrouvées par le détecteur (par `fingerprint`) | ≥ 80 % | fixtures **cachées** (scellées) | `evaluation.t3` — seul module qui lit les fixtures | P1 |
-| **T4 Non inventées** | Part des lacunes `confirmed` ou `partially_real` après revue humaine (`reality_label`) | ≥ 85 % | `gap_review` | calculé depuis les revues (aucun travail en plus) | P1 |
-| **T5 Stabilité** | 3 exercices clonés (même snapshot, vrai modèle) ; part des `fingerprint` trouvés dans ≥ 2/3 | ≥ 80 % | 3 exercices (`parent_exercise_id`) | `evaluation.t5` | P1 |
-| **T6 Temps et appels** | Durée mur (premier INJECT → dernier événement) et nombre d'événements `LLM_CALL` | < 20 min et < 200 appels | ledger | automatique | P0 |
-| Vérif. indépendante | Gaps IFRC (CM-12) touchant le scénario, retrouvés par ALERTE | sans seuil | liste externe | `evaluation.benchmark` | P2 |
-| Mesures du Simple | Compréhension du rapport par un non-spécialiste ; couverture IFRC « most » | non bloquantes | revue | hors code | — |
+| **T1 Retrieval** | Set of ≥ 40 questions with a known answer; the right document **and** the right article in the top 5 | ≥ 80 % (32/40) | `eval_question` (knowledge base); suggested split 20/10/10 (national / UAE / global) | `t1_retrieval` in `backend/app/evaluation/metrics.py`; also computes MRR, nDCG, recall@10 | P1 |
+| **T2 Citations** | `pass` / total of the `CITATION_CHECK`s of the exercise | ≥ 95 % | ledger | automatic | P0 |
+| **T3 Expected gaps** | Share of the scenario's `eval_fixture`s found by the detector (by `fingerprint`) | ≥ 80 % | **hidden** (sealed) fixtures | `t3_expected_gaps` / `_t3` in `evaluation` — the only module that reads the fixtures | P1 |
+| **T4 Not invented** | Share of gaps `confirmed` or `partially_real` after human review (`reality_label`) | ≥ 85 % | `gap_review` | computed from the reviews (no extra work) | P1 |
+| **T5 Stability** | 3 cloned exercises (same snapshot, real model); share of `fingerprint`s found in ≥ 2/3 | ≥ 80 % | 3 exercises (`parent_exercise_id`) | `t5_stability` | P1 |
+| **T6 Time and calls** | Wall-clock duration (first INJECT → last event) and number of `LLM_CALL` events | < 20 min and < 200 calls | ledger | automatic | P0 |
+| Independent verification | IFRC gaps (CM-12) touching the scenario, found by ALERTE | no threshold | external list | `benchmark_match` (benchmark sets) | P2 |
+| Simple measures | Understanding of the report by a non-specialist; IFRC "most" coverage | non-blocking | review | outside code | — |
 
-Règles : une métrique non calculable → `status=not_computed` + raison ; jamais 0 (I6) ; chaque mesure est rattachée à un exercice et à une version de KB (reproductible).
+Rules: a metric that cannot be computed → `status=not_computed` + reason; never 0 (I6); each measurement is attached to an exercise and a knowledge-base version (reproducible). In the implementation, the metrics are pure functions in `backend/app/evaluation/metrics.py`, orchestrated by `backend/app/evaluation/service.py` (the separate `evaluation.t1`, `evaluation.t3`, `evaluation.t5` and `evaluation.benchmark` modules of the design do not exist as such). Measured status of T1–T6 on real exercises: see GUIDE sections 15.9 and 19 (T6 not met: 234 calls).
 
-Mesures complémentaires RAG (BP-24) : `recall@5/10`, `MRR`, `nDCG@10`, **citation precision** (déterministe), *groundedness* et *completeness* par juge LLM (P1, accord humain mesuré sur 50 réponses), **fuite entre KB = 0** (test bloquant).
+Complementary RAG measures: `recall@5/10`, `MRR`, `nDCG@10`, **citation precision** (deterministic), *groundedness* and *completeness* by LLM judge (P1, human agreement measured on 50 answers), **leak between knowledge bases = 0** (blocking test).
 
-## 10.6 Page Audit & Evaluation (UI)
+## 10.6 Audit & Evaluation page (UI)
 
-* **Audit** : chronologie filtrable par type/siège ; « Vérifier le journal » ; export JSONL ; ouverture de la **trace de décision** ; état des ancres ; bandeau « SANS IA » le cas échéant ; rejeu avec curseur.
-* **Evaluation** : tableau T1–T6 (seuil, valeur, statut, d'où vient le chiffre), lancement des mesures, comparaison entre exercices ; scorecard (doc 09 §9.11).
+* **Audit**: timeline filterable by type/seat; "Verify the ledger"; JSONL export; opening of the **decision trace**; anchor state; "NO AI" banner where applicable; replay with cursor.
+* **Evaluation**: T1–T6 table (threshold, value, status, where the figure comes from), launching of the measures, comparison between exercises; scorecard (doc 09 §9.11).

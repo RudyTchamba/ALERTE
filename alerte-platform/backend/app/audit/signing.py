@@ -46,7 +46,7 @@ class AnchorSigner:
         if path.is_file():
             key = serialization.load_pem_private_key(path.read_bytes(), password=None)
             if not isinstance(key, Ed25519PrivateKey):
-                raise ValueError("la clé de signature doit être Ed25519")
+                raise ValueError("the signing key must be Ed25519")
             return cls(key)
         key = Ed25519PrivateKey.generate()
         path.parent.mkdir(parents=True, exist_ok=True)

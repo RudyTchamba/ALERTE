@@ -58,12 +58,12 @@ async def import_actions_csv(request: Request, dry_run: bool = False, p: Princip
         try:
             text = json.loads(raw)["csv_text"]
         except (ValueError, KeyError, TypeError) as exc:
-            raise Unprocessable("corps JSON attendu : {csv_text}", code="action.import.bad_body") from exc
+            raise Unprocessable("JSON body expected: {csv_text}", code="action.import.bad_body") from exc
     else:
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
-            raise Unprocessable("le CSV doit être encodé en UTF-8", code="action.import.bad_encoding") from exc
+            raise Unprocessable("the CSV must be UTF-8 encoded", code="action.import.bad_encoding") from exc
     return csv_import.import_actions_csv(session, p.workspace_id, text, dry_run=dry_run)
 
 
@@ -102,7 +102,7 @@ async def import_csv(request: Request, dry_run: bool = False, p: Principal = Dep
         try:
             text = json.loads(raw)["csv_text"]
         except (ValueError, KeyError, TypeError) as exc:
-            raise Unprocessable("corps JSON attendu : {csv_text}", code="mandate.import.bad_body") from exc
+            raise Unprocessable("JSON body expected: {csv_text}", code="mandate.import.bad_body") from exc
     else:
         text = raw.decode("utf-8-sig")
     return csv_import.import_csv(session, p.workspace_id, text, p, dry_run=dry_run)

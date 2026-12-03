@@ -1,130 +1,133 @@
-# 01 — Vision fonctionnelle et périmètre
+# 01 — Functional vision and scope
 
-## 1.1 Ce qu'est ALERTE
+> Status: design document written in November 2026, before and during implementation. Where it differs from the code or from [docs/ALERTE_TESTING_GUIDE.md](../ALERTE_TESTING_GUIDE.md), the code and the guide prevail.
 
-**ALERTE est une plateforme de simulation d'exercices de crise multi-agents. Elle fait apparaître les lacunes institutionnelles, réglementaires, organisationnelles et opérationnelles d'un pays, en confrontant les mandats documentés des institutions réelles à des événements qui arrivent progressivement.**
+## 1.1 What ALERTE is
 
-| ALERTE est | ALERTE n'est pas |
+**ALERTE is a multi-agent crisis-exercise simulation platform. It brings out a country's institutional, regulatory, organisational and operational gaps by confronting the documented mandates of real institutions with events that arrive progressively.**
+
+| ALERTE is | ALERTE is not |
 |---|---|
-| Un banc d'essai où chaque institution est jouée par un agent IA (ou un humain) limité à son mandat et à ses sources | Un chatbot qui répond à des questions sur des lois |
-| Un instrument d'analyse : les lacunes sont **déduites** de preuves (textes, mandats, comportements observés) | Un jeu où l'on demande aux agents de « retrouver » des lacunes écrites à l'avance |
-| Un système auditable : chaque décision a ses sources, son contexte et son empreinte | Un système dont on doit croire le « raisonnement » |
-| Une plateforme **générique** : le pays, les institutions, les documents et les scénarios sont des données saisies dans l'interface | Une application codée pour le Cameroun ou les Émirats |
+| A test bench where each institution is played by an AI agent (or a human) limited to its mandate and its sources | A chatbot that answers questions about laws |
+| An analysis instrument: gaps are **deduced** from evidence (texts, mandates, observed behaviour) | A game in which agents are asked to "find" gaps written in advance |
+| An auditable system: every decision has its sources, its context and its fingerprint | A system whose "reasoning" must be taken on trust |
+| A **generic** platform: the country, institutions, documents and scenarios are data entered in the interface | An application coded for Cameroon or the Emirates |
 
-## 1.2 Principe directeur : d'où viennent les lacunes
+## 1.2 Guiding principle: where gaps come from
 
-Une lacune n'existe dans ALERTE que si elle s'appuie sur au moins un élément qui **n'est pas** une simple affirmation d'un agent. Sept sources de preuves, combinées :
+A gap exists in ALERTE only if it rests on at least one element that is **not** a mere assertion by an agent. Seven sources of evidence, combined:
 
-1. **Documents officiels** du pays (bases de connaissances, versions, citations à l'article).
-2. **Responsabilités réelles** : le *registre de mandats* (qui détient quel pouvoir ou devoir, d'après quel texte).
-3. **Événements injectés** par le scénario, qui *exigent* des actions (« demandes »).
-4. **Comportements des agents** : décisions, refus, « pas notre rôle », « aucune base juridique trouvée ».
-5. **Interactions** : demandes sans réponse, revendications croisées, décisions contradictoires (observées par le coordinateur déterministe).
-6. **Règles explicites** G1–G10 (+ extensions), exécutées par du code, pas par un modèle.
-7. **Bonnes pratiques internationales** : précédents sourcés, rattachés au domaine de la lacune.
+1. **Official documents** of the country (knowledge bases, versions, article-level citations).
+2. **Real responsibilities**: the *mandate registry* (who holds which power or duty, according to which text).
+3. **Events injected** by the scenario, which *require* actions ("requests").
+4. **Agent behaviour**: decisions, refusals, "not our role", "no legal basis found".
+5. **Interactions**: unanswered requests, crossed claims, contradictory decisions (observed by the deterministic coordinator).
+6. **Explicit rules** G1–G10 (+ extensions), executed by code, not by a model.
+7. **International good practices**: sourced precedents, attached to the gap's domain.
 
-Puis la **validation humaine** (confirmée / contestée / rejetée), historisée.
+Then **human validation** (confirmed / contested / rejected), with history.
 
 ```mermaid
 flowchart LR
-  DOC["Documents officiels<br/>(bases de connaissances)"] --> REG["Registre de mandats<br/>validé par un humain"]
-  SCN["Scénario : événements<br/>+ demandes"] --> SIM["Simulation<br/>agents + coordinateur"]
-  REG --> RULES["Règles G1-G10<br/>(code déterministe)"]
+  DOC["Official documents<br/>(knowledge bases)"] --> REG["Mandate registry<br/>validated by a human"]
+  SCN["Scenario: events<br/>+ requests"] --> SIM["Simulation<br/>agents + coordinator"]
+  REG --> RULES["Rules G1-G10<br/>(deterministic code)"]
   SCN --> RULES
-  SIM --> SIG["Signaux observés<br/>(sans réponse, conflits,<br/>« aucune base »...)"]
-  RULES --> CAND["Candidats de lacune<br/>+ preuves + recherche négative"]
+  SIM --> SIG["Observed signals<br/>(unanswered, conflicts,<br/>'no basis'...)"]
+  RULES --> CAND["Gap candidates<br/>+ evidence + negative search"]
   SIG --> CAND
-  GLB["Bonnes pratiques<br/>internationales"] --> CAND
-  CAND --> REV["Revue humaine<br/>proposée → confirmée / contestée / rejetée"]
-  REV --> RPT["Rapport versionné<br/>PDF · MD · CSV · XLSX"]
+  GLB["International<br/>good practices"] --> CAND
+  CAND --> REV["Human review<br/>proposed → confirmed / contested / rejected"]
+  REV --> RPT["Versioned report<br/>PDF · MD · CSV · XLSX"]
 ```
 
-**Règles d'intégrité (non négociables)** — elles guident toute l'architecture :
+**Integrity rules (non-negotiable)** — they guide the whole architecture:
 
-| # | Règle | Mécanisme |
+| # | Rule | Mechanism |
 |---|---|---|
-| I1 | Un `GAP_FLAG` d'agent seul est une **hypothèse**, jamais un constat | `evidence_basis = hypothesis`, section séparée du rapport |
-| I2 | Les « lacunes attendues » n'existent pas dans le chemin de détection | Fixtures cachées, uniquement lues par le module `evaluation` (test d'import) |
-| I3 | Une absence n'est pas une preuve d'inexistence | « Non trouvé dans le corpus X (N documents, langues L) » + enregistrement des recherches négatives |
-| I4 | Aucun précédent inventé ; si < 2 juridictions sourcées : « sources insuffisantes » affiché | Contrainte sur `GapReference`, test |
-| I5 | Toute exécution sans IA est étiquetée **« SANS IA »** partout (UI, rapport, ledger) | Fournisseur `scripted` ; jamais présenté comme un résultat d'agents |
-| I6 | Toute métrique non calculable s'affiche « non calculé », jamais 0 | Contrat de l'API d'évaluation |
-| I7 | Rien n'est effacé après lancement ; les corrections sont de nouvelles entrées | Ledger en ajout seul, `CORRECTION` pointant vers l'entrée corrigée |
+| I1 | An agent's `GAP_FLAG` alone is a **hypothesis**, never a finding | `evidence_basis = hypothesis`, separate report section |
+| I2 | "Expected gaps" do not exist in the detection path | Hidden fixtures, read only by the `evaluation` module (import test) |
+| I3 | An absence is not proof of non-existence | "Not found in corpus X (N documents, languages L)" + record of negative searches |
+| I4 | No invented precedent; if fewer than 2 sourced jurisdictions: "insufficient sources" is displayed | Constraint on `GapReference`, test |
+| I5 | Any run without AI is labelled **NO AI** everywhere (UI, report, ledger) | `scripted` provider; never presented as a result of agents |
+| I6 | Any metric that cannot be computed is displayed as "not computed", never 0 | Evaluation API contract |
+| I7 | Nothing is erased after launch; corrections are new entries | Append-only ledger, `CORRECTION` pointing to the corrected entry |
 
-## 1.3 Plateforme générique : séparation en sept niveaux
+## 1.3 Generic platform: separation into seven levels
 
-| Niveau | Contenu | Où c'est stocké | Jamais codé en dur |
+| Level | Content | Where it is stored | Never hard-coded |
 |---|---|---|---|
-| 1. Moteur | Règles de simulation, outils, état, audit, rapports | Code Python | — |
-| 2. Espace de travail | Isolation d'un utilisateur/équipe ; jetons d'accès | `workspace` | ✔ |
-| 3. Pays et institutions | Pays, institutions, domaines, registre de mandats | `country`, `institution`, `mandate` | ✔ (Cameroun/EAU = jeux d'exemples) |
-| 4. Bases de connaissances | Documents versionnés, chunks, index, licences | `knowledge_base`, `document*`, `chunk` | ✔ |
-| 5. Agents et accès | Définitions, modèles, outils, droits agent→KB | `agent`, `agent_kb_grant` | ✔ |
-| 6. Scénarios | Événements, destinataires, demandes, pannes injectées | `scenario*` | ✔ |
-| 7. Exercices et résultats | Snapshot figé, sièges, ledger, décisions, lacunes, rapports | `exercise*`, `ledger_event`, `gap*`, `report*` | ✔ |
+| 1. Engine | Simulation rules, tools, state, audit, reports | Python code | — |
+| 2. Workspace | Isolation of a user/team; access tokens | `workspace` | ✔ |
+| 3. Countries and institutions | Countries, institutions, domains, mandate registry | `country`, `institution`, `mandate` | ✔ (Cameroon/UAE = example data sets) |
+| 4. Knowledge bases | Versioned documents, chunks, indexes, licences | `knowledge_base`, `document*`, `chunk` | ✔ |
+| 5. Agents and access | Definitions, models, tools, agent→KB rights | `agent`, `agent_kb_grant` | ✔ |
+| 6. Scenarios | Events, recipients, requests, injected faults | `scenario*` | ✔ |
+| 7. Exercises and results | Frozen snapshot, seats, ledger, decisions, gaps, reports | `exercise*`, `ledger_event`, `gap*`, `report*` | ✔ |
 
-Un exercice conserve le **contexte exact** (snapshot de configuration + versions de documents) dans lequel il a été exécuté ; modifier ensuite une KB ou un agent ne change pas un exercice passé.
+An exercise keeps the **exact context** (configuration snapshot + document versions) in which it was run; later changing a KB or an agent does not change a past exercise.
 
-## 1.4 Parcours utilisateur de bout en bout
+## 1.4 End-to-end user journey
 
 ```mermaid
 flowchart TD
-  A["1. Créer l'espace de travail"] --> B["2. Créer le pays + institutions"]
-  B --> C["3. Créer une base de connaissances"]
-  C --> D["4. Importer les documents → ingestion automatique"]
-  D --> E["5. Revoir documents, métadonnées, licences, qualité d'extraction"]
-  E --> F["6. Publier la version de la KB · exporter / réimporter"]
-  F --> G["7. Saisir ou valider le registre de mandats"]
-  G --> H["8. Créer les agents · rôle, mission, modèle, outils"]
-  H --> I["9. Matrice d'accès agent × KB"]
-  I --> J["10. Construire le scénario · événements, destinataires, demandes"]
-  J --> K["11. Affecter les sièges : IA ou humain"]
-  K --> L["12. Exercise Readiness : vérification de cohérence"]
-  L --> M["13. Lancer → snapshot figé"]
-  M --> N["14. Simulation Room : suivre, pauser, intervenir"]
-  N --> O["15. Gap Analysis : valider / contester / rejeter"]
-  O --> P["16. Rapport : générer, versionner, télécharger"]
-  P --> Q["17. Audit : vérifier le ledger, rejouer"]
+  A["1. Create the workspace"] --> B["2. Create the country + institutions"]
+  B --> C["3. Create a knowledge base"]
+  C --> D["4. Import documents → automatic ingestion"]
+  D --> E["5. Review documents, metadata, licences, extraction quality"]
+  E --> F["6. Publish the KB version · export / re-import"]
+  F --> G["7. Enter or validate the mandate registry"]
+  G --> H["8. Create the agents · role, mission, model, tools"]
+  H --> I["9. Agent × KB access matrix"]
+  I --> J["10. Build the scenario · events, recipients, requests"]
+  J --> K["11. Assign the seats: AI or human"]
+  K --> L["12. Exercise readiness: consistency check"]
+  L --> M["13. Launch → frozen snapshot"]
+  M --> N["14. Simulation Room: follow, pause, intervene"]
+  N --> O["15. Gap analysis: validate / contest / reject"]
+  O --> P["16. Report: generate, version, download"]
+  P --> Q["17. Audit: verify the ledger, replay"]
 ```
 
-Les étapes 1 à 13 sont **entièrement faisables dans l'interface** (aucun fichier Python/YAML/JSON à éditer). L'import/export YAML d'un scénario est un confort, pas une obligation.
+Steps 1 to 13 can be done **entirely in the interface** (no Python/YAML/JSON file to edit). YAML import/export of a scenario is a convenience, not an obligation.
 
-## 1.5 Deux expériences, plus des espaces transverses
+## 1.5 Two experiences, plus cross-cutting areas
 
-| Expérience / espace | Rôle | Pages principales |
+| Experience / area | Role | Main pages |
 |---|---|---|
-| **Exercise Studio** | Préparer | Country & Institutional Manager · Knowledge Base Manager · Mandate Registry · Agent Manager · Knowledge Access Mapping · Scenario Builder · Participant & Human Assignment · Exercise Readiness |
-| **Simulation Room** | Conduire en direct | Chronologie des événements · cartes d'agents · tableau de coordination · décisions · interventions humaines · contrôles (pause, reprise, vitesse, surprise, arrêt) |
-| Player Seat | Jouer un siège humain | Fiche de rôle · boîte privée · recherche KB limitée à ses droits · formulaire de décision |
-| Observer View | Regarder | Lecture seule, visibilité réglée par l'animateur |
-| Gap Analysis & Institutional Assessment | Analyser | Liste filtrable, preuves, références, revue, historique, comparaison |
-| Report Center | Publier | Rapports générés, versions, téléchargements, rapports antérieurs importés |
-| Audit | Vérifier | Ledger, vérification d'intégrité, rejeu, trace de décision |
-| Evaluation | Mesurer | T1–T6, scorecard 13 dimensions |
+| **Exercise Studio** | Prepare | Countries & institutions · Knowledge bases · Mandate registry · Agents · Knowledge access · Scenarios · Exercises (seat assignment, human or AI; exercise readiness) |
+| **Simulation Room** | Run live | Event timeline · agent cards · coordination board · decisions · human interventions · controls (pause, resume, speed, surprise, stop) |
+| Player seat | Play a human seat | Role card · private inbox · KB search limited to the seat's rights · decision form |
+| Observer view | Watch | Read-only, visibility set by the facilitator |
+| Gap analysis and institutional assessment | Analyse | Filterable list, evidence, references, review, history, comparison |
+| Reports | Publish | Generated reports, versions, downloads, imported earlier reports |
+| Audit & replay | Verify | Ledger, integrity check, replay, decision trace |
+| Evaluation | Measure | T1–T6, 13-dimension scorecard |
 
-## 1.6 Personas (reprises de la spec « Explained Simply », 1.2)
+## 1.6 Personas (taken from the team's plain-language specification, 1.2 — team specification, not in the repository)
 
-Aminatou (joueuse, protection civile), M. Ndi (juriste, lit le rapport), Sara (formatrice ITU, même histoire jouée par plusieurs pays), **le juge à Dubaï (10 minutes : clique une décision, vérifie sa source, contrôle le journal)**. Ce dernier persona est le critère de conception de la démonstration.
+Aminatou (player, civil protection), Mr Ndi (jurist, reads the report), Sara (ITU trainer, same story played by several countries), **the judge in Dubai (10 minutes: clicks a decision, checks its source, checks the log)**. This last persona is the design criterion for the demonstration.
 
-## 1.7 Démonstration visée pour le jury
+## 1.7 Targeted demonstration for the jury
 
-1. Exercice créé *dans l'interface* pour un pays, depuis une KB importée.
-2. Un événement échoue (système IA d'alerte précoce) ; les agents réagissent selon leur mandat ; un humain prend un siège.
-3. Une lacune apparaît **avec sa chaîne de preuves** (mandat → texte → événement → message → décision).
-4. **Test contrefactuel** : on ajoute à la KB un texte qui confère le mandat manquant (nouvelle version) → on relance → la lacune disparaît. On le retire → elle revient. Le test montre que **la lacune dépend du corpus**, pas qu'elle est écrite dans le scénario ; il ne prouve pas à lui seul l'absence de pré-écriture (le registre de mandats et les demandes sont des saisies humaines — d'où les garde-fous et la transparence du doc 09 §9.9).
-5. Rapport téléchargé ; ledger vérifié ; trace de décision ouverte (sources, scores, sortie brute, validation).
-6. Une panne injectée (LLM indisponible) montre le repli consigné.
+1. Exercise created *in the interface* for a country, from an imported KB.
+2. An event fails (early-warning AI system); the agents react according to their mandate; a human takes a seat.
+3. A gap appears **with its chain of evidence** (mandate → text → event → message → decision).
+4. **Counterfactual test**: a text conferring the missing mandate is added to the KB (new version) → re-run → the gap disappears. It is removed → it comes back. The test shows that **the gap depends on the corpus**, not that it is written in the scenario; it does not by itself prove the absence of pre-writing (the mandate registry and the requests are human inputs — hence the safeguards and the transparency of document 09 §9.9).
+   *Implementation note:* what the code provides is the "What if…? (reform)" page (frontend `features/whatif`), which replays two scripted clones of an exercise, one without and one with hypothetical mandates added to the registry (never to the real registry), and compares their gaps. The variant described above, which adds a text to the KB and re-runs, is **to be verified** (no corresponding code was found).
+5. Report downloaded; ledger verified; decision trace opened (sources, scores, raw output, validation).
+6. An injected fault (LLM unavailable) shows the recorded fallback.
 
-## 1.8 Hors périmètre (cette échéance)
+## 1.8 Out of scope (for this deadline)
 
-Slack (v2 de la spec), authentification fédérée, multi-instance, arabe en interface, garantie d'exactitude des sorties des modèles (l'exactitude du prototype n'est pas un critère officiel — FAQ du hackathon), génération automatique d'un scénario à partir d'un système IA décrit (UC-24 du Simple, « non prototype »).
+Slack (v2 of the specification), federated authentication, multi-instance, Arabic in the interface, guaranteed accuracy of model outputs (the prototype's accuracy is not an official criterion — hackathon FAQ), automatic generation of a scenario from a described AI system (UC-24 of the team's plain-language description, not in the repository: "not a prototype item").
 
-## 1.9 Principes transverses (corrections ciblées du 2026-11-21)
+## 1.9 Cross-cutting principles (targeted corrections of 2026-11-21)
 
-| # | Principe | Conséquence |
+| # | Principle | Consequence |
 |---|---|---|
-| P-1 | **La puissance de la machine de développement n'est pas un critère de conception.** Le même code tourne partout ; seule la configuration change (URL du serveur de modèles/embeddings, base, chemins) | Les tests IA réels s'exécutent sur une machine adaptée de l'équipe ou sur le Sandbox ([13](13-security-testing-deployment.md) §13.3-13.4) |
-| P-2 | **Aucune fonction essentielle n'est reportée faute de ressources locales** : recherche vectorielle, BGE-M3, RAG hybride, appels d'outils réels, scénarios multi-agents complets | Ports `Embedder`/`LLMProvider`/`VectorIndex` interchangeables ([05](05-architecture-overview.md)) |
-| P-3 | **`scripted` et `cassette` ne prouvent jamais le fonctionnement de l'IA** : ils servent aux tests unitaires et au rejeu ; une fonctionnalité IA n'est « opérationnelle » qu'après un test avec un modèle et des embeddings réels | Étiquette « SANS IA » / « REJEU » partout |
-| P-4 | **L'application est indépendante du Sandbox** : installation locale, import, KB, RAG, agents, scénarios, simulations, lacunes, rapports, export fonctionnent sans lui ; le Sandbox est une cible de **déploiement ultérieur** | [13](13-security-testing-deployment.md) §13.4 |
-| P-5 | **Portabilité Windows / Ubuntu / macOS**, avec CI sur les trois | [13](13-security-testing-deployment.md) §13.4 |
+| P-1 | **The power of the development machine is not a design criterion.** The same code runs everywhere; only the configuration changes (URL of the model/embedding server, database, paths) | Real AI tests run on a suitable team machine or on the Sandbox ([13](13-security-testing-deployment.md) §13.3-13.4) |
+| P-2 | **No essential function is postponed for lack of local resources**: vector search, BGE-M3, hybrid RAG, real tool calls, full multi-agent scenarios | Interchangeable `Embedder`/`LLMProvider`/`VectorIndex` ports ([05](05-architecture-overview.md)) |
+| P-3 | **`scripted` and `cassette` never prove that the AI works**: they serve unit tests and replay; an AI feature is "operational" only after a test with a real model and real embeddings | "NO AI" / "REPLAY" label everywhere |
+| P-4 | **The application is independent of the Sandbox**: local installation, import, KB, RAG, agents, scenarios, simulations, gaps, reports, export work without it; the Sandbox is a **later deployment** target | [13](13-security-testing-deployment.md) §13.4 |
+| P-5 | **Windows / Ubuntu / macOS portability**, with CI on all three (CI: planned, not implemented — the repository contains no CI configuration) | [13](13-security-testing-deployment.md) §13.4 |

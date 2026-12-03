@@ -54,7 +54,7 @@ def _hold_until_transaction_ends(session: Session, exercise_id: str) -> None:
         return
     lock = _lock_for(exercise_id)
     if not lock.acquire(timeout=30):  # évite un blocage mutuel avec le verrou d'écriture SQLite
-        raise RuntimeError("verrou du ledger indisponible (transaction concurrente trop longue)")
+        raise RuntimeError("ledger lock unavailable (concurrent transaction too long)")
     held.add(exercise_id)
 
     def _release(*_a: Any) -> None:
@@ -92,11 +92,11 @@ class Ledger:
                real_time: str | None = None) -> int:
         """Ajoute un événement dans la transaction de l'appelant ; renvoie son `seq`."""
         if type not in EventType.ALL:
-            raise ValueError(f"type d'événement inconnu : {type}")
+            raise ValueError(f"unknown event type: {type}")
         if visibility not in Visibility.ALL:
-            raise ValueError(f"visibilité inconnue : {visibility}")
+            raise ValueError(f"unknown visibility: {visibility}")
         if visibility == Visibility.SEAT and not seat_id:
-            raise ValueError("visibilité 'seat' : seat_id requis")
+            raise ValueError("visibility 'seat': seat_id required")
         _hold_until_transaction_ends(session, exercise_id)
         last = session.execute(
             select(LedgerEvent.seq, LedgerEvent.hash).where(LedgerEvent.exercise_id == exercise_id)
@@ -166,16 +166,16 @@ class Ledger:
                                   .order_by(LedgerEvent.seq)):
             result["checked"] += 1
             if ev.seq != expected_seq:
-                bad(expected_seq, "trou ou doublon de séquence")
+                bad(expected_seq, "sequence gap or duplicate")
                 expected_seq = ev.seq
             if ev.prev_hash != prev:
-                bad(ev.seq, "chaîne rompue (prev_hash)")
+                bad(ev.seq, "broken chain (prev_hash)")
             if chain_hash(ev.prev_hash, ev.canonical) != ev.hash:
-                bad(ev.seq, "hash invalide (contenu canonique modifié)")
+                bad(ev.seq, "invalid hash (canonical content modified)")
             recomputed = canonical_bytes(event_core(ev.exercise_id, ev.seq, ev.type, ev.actor, ev.seat_id, ev.sim_time,
                                                     ev.real_time, ev.visibility, ev.payload))
             if recomputed != ev.canonical:
-                bad(ev.seq, "colonnes incohérentes avec les octets canoniques")
+                bad(ev.seq, "columns inconsistent with the canonical bytes")
             by_seq[ev.seq] = ev.hash
             prev = ev.hash
             expected_seq = ev.seq + 1
@@ -191,16 +191,16 @@ class Ledger:
             for a in signed:
                 if not self.signer.verify(exercise_id, a.seq, a.hash, a.signature):
                     result["signatures_ok"] = False
-                    bad(a.seq, "signature d'ancre invalide (ancre modifiée ou clé différente)")
+                    bad(a.seq, "invalid anchor signature (anchor modified or different key)")
         anchors += [(a["seq"], a["hash"]) for a in self._file_anchors(exercise_id)]
         head_seq = result["head_seq"] or 0
         for seq, h in anchors:
             if seq > head_seq:
                 result["truncated_after_anchor"] = True
-                bad(head_seq + 1, "journal tronqué après la dernière ancre")
+                bad(head_seq + 1, "ledger truncated after the last anchor")
             elif by_seq.get(seq) != h:
                 result["anchor_mismatch"] = True
-                bad(seq, "ancre incompatible avec l'événement correspondant")
+                bad(seq, "anchor inconsistent with the matching event")
         return result
 
     # ------------------------------------------------------------------ lecture

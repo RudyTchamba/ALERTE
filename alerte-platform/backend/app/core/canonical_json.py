@@ -13,11 +13,11 @@ from typing import Any
 
 def _check(obj: Any) -> None:
     if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
-        raise ValueError("NaN/Infinity interdits dans le JSON canonique")
+        raise ValueError("NaN/Infinity not allowed in canonical JSON")
     if isinstance(obj, dict):
         for k, v in obj.items():
             if not isinstance(k, str):
-                raise TypeError("les clés doivent être des chaînes")
+                raise TypeError("keys must be strings")
             _check(v)
     elif isinstance(obj, (list, tuple)):
         for v in obj:

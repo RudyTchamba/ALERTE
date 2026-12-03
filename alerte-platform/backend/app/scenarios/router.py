@@ -54,7 +54,7 @@ async def import_scenario(request: Request, p: Principal = Depends(Write), sessi
                           ctx: AppContext = Depends(get_ctx)):
     raw = await request.body()
     if not raw.strip():
-        raise Unprocessable("corps YAML vide", code="scenario.import_invalid")
+        raise Unprocessable("empty YAML body", code="scenario.import_invalid")
     sc, warnings = yamlio.import_yaml(session, p.workspace_id, raw.decode("utf-8", errors="replace"), _mand(ctx))
     return {"scenario": service.scenario_out(session, sc).model_dump(), "warnings": warnings}
 

@@ -23,13 +23,17 @@ def finalize(c: GapCandidate) -> None:
     if c.needs_negative_search or c.absence:
         if c.strong_hit:                                            # contre-preuve : rétrogradation, jamais suppression
             basis = _weaker(basis, "inferred")
-            c.note("contre-preuve trouvée dans le corpus : rétrogradé en « inferred »")
+            c.note("counter-evidence found in the corpus: downgraded to \"inferred\"")
         if c.needs_negative_search and c.neg_status == "unavailable":
             basis = _weaker(basis, "inferred")
-            c.note("recherche négative non exécutée : absence non documentée")
+            c.note("negative search not run: absence not documented")
+        elif c.needs_negative_search and c.neg_verdict in ("inconclusive", "weak_hit"):
+            basis = _weaker(basis, "inferred")                       # une absence non testée de façon fiable n'est pas documentée
+            c.note("negative search inconclusive: absence not documented" if c.neg_verdict == "inconclusive"
+                   else "possibly relevant passage found in the corpus: absence not documented")
         if c.corpus_documents == 0 or (c.coverage is not None and c.coverage < 1.0):
             basis = _weaker(basis, "inferred")                       # absence dans un corpus incomplet ≠ preuve
-            c.note("couverture documentaire incomplète : l'absence n'est pas une preuve d'inexistence")
+            c.note("incomplete document coverage: absence is not proof of non-existence")
     if not has_non_agent_support(c):                                # règle de promotion
         basis = "hypothesis"
     if basis == "observed" and c.scripted and not c.observed_signals:

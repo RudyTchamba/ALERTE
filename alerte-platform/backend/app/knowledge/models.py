@@ -258,7 +258,7 @@ def _guard(cls: type, cols: set[str]) -> None:
         state = inspect(target)
         for col in cols:
             if state.attrs[col].history.has_changes():
-                raise ImmutableError(f"{cls.__tablename__}.{col} est immuable (ajout seul)")
+                raise ImmutableError(f"{cls.__tablename__}.{col} is immutable (append-only)")
 
 
 for _cls, _cols in _IMMUTABLE.items():
@@ -267,14 +267,14 @@ for _cls, _cols in _IMMUTABLE.items():
 
 @event.listens_for(KBVersionItem, "before_update")
 def _kbv_item_update(_m, _c, _t):  # noqa: ANN001
-    raise ImmutableError("kb_version_item est immuable")
+    raise ImmutableError("kb_version_item is immutable")
 
 
 @event.listens_for(KBVersionItem, "before_delete")
 def _kbv_item_delete(_m, _c, _t):  # noqa: ANN001
-    raise ImmutableError("kb_version_item est immuable")
+    raise ImmutableError("kb_version_item is immutable")
 
 
 @event.listens_for(KBVersion, "before_delete")
 def _kbv_delete(_m, _c, _t):  # noqa: ANN001
-    raise ImmutableError("kb_version est immuable")
+    raise ImmutableError("kb_version is immutable")

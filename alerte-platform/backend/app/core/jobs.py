@@ -83,7 +83,7 @@ class JobRunner:
         with session_scope(self._factory) as s:
             res = s.execute(
                 update(Job).where(Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
-                .values(status=JobStatus.INTERRUPTED, error="interrompu par un arrêt du serveur", finished_at=utcnow())
+                .values(status=JobStatus.INTERRUPTED, error="interrupted by a server shutdown", finished_at=utcnow())
             )
             return res.rowcount or 0
 
@@ -105,7 +105,7 @@ class JobRunner:
                 s.execute(update(Job).where(Job.id == job_id).values(
                     status=JobStatus.DONE, progress=1.0, result=result, finished_at=utcnow()))
         except Exception as exc:  # noqa: BLE001 - un job ne doit jamais tuer le pool
-            log.error("job en échec", extra={"job_id": job_id})
+            log.error("job failed", extra={"job_id": job_id})
             with session_scope(self._factory) as s:
                 s.execute(update(Job).where(Job.id == job_id).values(
                     status=JobStatus.FAILED, error=f"{exc}\n{traceback.format_exc(limit=8)}"[:4000], finished_at=utcnow()))

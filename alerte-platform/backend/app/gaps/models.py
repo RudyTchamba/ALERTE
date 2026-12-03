@@ -89,7 +89,9 @@ class NegativeSearch(Base):
     corpus_coverage: Mapped[float | None] = mapped_column(Float, nullable=True)
     coverage_missing: Mapped[list] = mapped_column(JSON, default=list)
     top_hits: Mapped[list] = mapped_column(JSON, default=list)
-    verdict: Mapped[str] = mapped_column(String(12))  # no_hit|weak_hit|strong_hit
+    verdict: Mapped[str] = mapped_column(String(12))  # strong_hit|weak_hit|no_hit|inconclusive|unavailable (12 car. max)
+    neg_version: Mapped[str | None] = mapped_column(String(16), nullable=True)  # NULL = ligne historique : lue comme NON CALIBRÉE
+    measures: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # mesures brutes + raisons (calibration, audit)
     run_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -114,7 +116,7 @@ class GapReview(Base):
 @event.listens_for(GapReview, "before_update")
 @event.listens_for(GapReview, "before_delete")
 def _gap_review_append_only(*_a) -> None:  # noqa: ANN002
-    raise RuntimeError("gap_review est en ajout seul (aucun UPDATE/DELETE)")
+    raise RuntimeError("gap_review is append-only (no UPDATE/DELETE)")
 
 
 for _op in ("UPDATE", "DELETE"):

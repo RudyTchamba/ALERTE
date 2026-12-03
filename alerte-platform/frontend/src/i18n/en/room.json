@@ -142,10 +142,16 @@
   "decisionRecorded": "Decision recorded",
   "citationReasons": {
     "quote_not_in_chunk": "the quote is not in the chunk text",
-    "chunk_not_found": "chunk not found",
+    "unknown_chunk": "chunk not found",
     "out_of_scope": "chunk outside your rights",
-    "not_retrieved": "chunk not retrieved in this activation",
-    "article_mismatch": "article does not match the chunk"
+    "not_in_retrieval_set": "chunk not retrieved in this activation",
+    "retrieved_not_presented": "chunk retrieved but not presented in the context of this decision",
+    "quote_not_in_presented_text": "the quote is in the chunk but not in the part that was presented",
+    "article_mismatch": "article does not match the chunk",
+    "article_to_confirm": "the article cannot be \"to confirm\"",
+    "quote_too_short": "quote too short (at least 20 consecutive characters)",
+    "quote_not_prose": "the quote is a table or figures, not a sentence of legal text",
+    "document_replaced": "the cited document has been replaced"
   },
   "pick": "Choose an exercise.",
   "noStarted": "No exercise has started yet",

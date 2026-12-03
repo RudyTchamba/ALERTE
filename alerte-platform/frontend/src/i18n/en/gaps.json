@@ -229,5 +229,28 @@
     "baselineTitle": "Reference (no reform) — {{code}}",
     "reformTitle": "What if: {{summary}}",
     "fromMatrix": "Test: give this mandate to {{inst}}"
-  }
+  },
+  "negVerdict": {
+    "strong_hit": "Counter-evidence found",
+    "weak_hit": "Possibly relevant passage",
+    "no_hit": "No relevant passage retrieved",
+    "inconclusive": "Inconclusive",
+    "unavailable": "Search unavailable"
+  },
+  "negLegacy": "Earlier engine version: not calibrated, absence not established",
+  "negReason": {
+    "uncalibrated": "thresholds not calibrated",
+    "no_passages": "no passage returned",
+    "dense_unavailable": "semantic signal unavailable",
+    "coverage_incomplete": "document coverage incomplete",
+    "partial_failure": "some queries failed",
+    "und_excluded": "undetermined-language passages excluded",
+    "term_coverage_unavailable": "term coverage not computable",
+    "scope_empty": "empty scope",
+    "all_queries_failed": "all queries failed",
+    "language_exclusion_unknown": "passages excluded by language were not counted",
+    "search_unavailable": "search service unavailable",
+    "no_language": "no search language"
+  },
+  "negReasons": "Reasons"
 }

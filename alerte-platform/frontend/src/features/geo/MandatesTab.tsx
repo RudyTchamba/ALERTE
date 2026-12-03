@@ -192,11 +192,11 @@ export function SourcePicker({ sources, onChange, existingChunkIds = [] }: { sou
   const hits = (search.data?.hits ?? []).filter((h) => !taken.has(h.chunk_id))
   const hidden = (search.data?.hits.length ?? 0) - hits.length
   return (
-    <fieldset className="mt-4 rounded-md border border-line p-3">
+    <fieldset className="mt-4 min-w-0 rounded-md border border-line p-3">
       <legend className="px-1 text-sm font-semibold">{t('geo.sources')}</legend>
       {sources.map((s, i) => (
         <div key={i} className="mb-1 flex items-center justify-between gap-2 text-sm">
-          <span className="truncate">{s.article ? `Art. ${s.article} · ` : ''}{s.page ? `p.${s.page} · ` : ''}“{s.quote}”</span>
+          <span className="min-w-0 flex-1 truncate">{s.article ? `Art. ${s.article} · ` : ''}{s.page ? `p.${s.page} · ` : ''}“{s.quote}”</span>
           <Button size="sm" onClick={() => onChange(sources.filter((_, j) => j !== i))}>{t('common.delete')}</Button>
         </div>
       ))}
@@ -208,11 +208,11 @@ export function SourcePicker({ sources, onChange, existingChunkIds = [] }: { sou
       {search.data && search.data.hits.length === 0 && <p role="status" className="mt-2 text-sm text-warn">{t('geo.searchNoHit')}</p>}
       {search.error && <p role="alert" className="mt-2 text-sm text-danger">{errorMessage(search.error, t)}</p>}
       {hidden > 0 && <p role="status" className="mt-2 text-xs text-muted">{t('geo.hitsHidden', { count: hidden })}</p>}
-      <div className="mt-2 grid gap-2 md:grid-cols-2">
+      <div className="mt-2 grid gap-2 md:grid-cols-[repeat(2,minmax(0,1fr))]">
         {hits.map((h) => (
-          <div key={h.chunk_id} className="flex flex-col rounded border border-line p-2 text-sm">
+          <div key={h.chunk_id} className="flex min-w-0 flex-col rounded border border-line p-2 text-sm">
             <p className="font-medium">{h.doc_code} {h.article ? `· Art. ${h.article}` : ''} {h.page ? `· p.${h.page}` : ''}</p>
-            <p className="line-clamp-4 text-muted" title={h.snippet}>{h.snippet}</p>
+            <p className="line-clamp-4 break-words text-muted" title={h.snippet}>{h.snippet}</p>
             <Button size="sm" className="mt-auto self-start" onClick={() => onChange([...sources, { document_version_id: h.document_version_id, chunk_id: h.chunk_id, article: h.article, page: h.page, quote: h.text.slice(0, 240) }])}>{t('geo.useSource')}</Button>
           </div>
         ))}

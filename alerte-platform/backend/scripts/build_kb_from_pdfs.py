@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Construit UNE base de connaissances à partir d'un dossier de PDF, de zéro, en une seule commande reprenable.
+"""Builds ONE knowledge base from a folder of PDFs, from scratch, in a single resumable command.
 
     cd alerte-platform/backend && source .venv/bin/activate          # Windows : .\\.venv\\Scripts\\Activate.ps1
     python scripts/build_kb_from_pdfs.py --country CM --src <dossier contenant les PDF du Cameroun>
@@ -59,40 +59,40 @@ def step(n: int, total: int, title: str) -> None:
 
 
 def die(msg: str, code: int = 1) -> None:
-    print(f"\nARRÊT : {msg}", file=sys.stderr)
+    print(f"\nSTOPPED: {msg}", file=sys.stderr)
     sys.exit(code)
 
 
 def check_embedder() -> None:
     url, model = os.environ.get("ALERTE_EMBED_BASE_URL"), os.environ.get("ALERTE_EMBED_MODEL")
     if not url or not model:
-        die("serveur d'embeddings non configuré : définissez ALERTE_EMBED_BASE_URL et ALERTE_EMBED_MODEL dans backend/.env "
-            "(ex. http://localhost:11434/v1 et bge-m3 ; Ollama : `ollama pull bge-m3`). Sans vecteurs la base ne peut pas être publiée.")
+        die("embeddings server not configured: set ALERTE_EMBED_BASE_URL and ALERTE_EMBED_MODEL in backend/.env "
+            "(e.g. http://localhost:11434/v1 and bge-m3; Ollama: `ollama pull bge-m3`). Without vectors the base cannot be published.")
     try:
         req = urllib.request.Request(url.rstrip("/") + "/models")
         with urllib.request.urlopen(req, timeout=8) as r:  # noqa: S310 - URL configurée par l'utilisateur
             served = [str(m.get("id")) for m in json.load(r).get("data", [])]
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        die(f"serveur d'embeddings injoignable ({url}) : {exc.__class__.__name__}. Démarrez Ollama (ou le serveur configuré), "
-            f"puis testez : curl {url.rstrip('/')}/models")
+        die(f"embeddings server unreachable ({url}): {exc.__class__.__name__}. Start Ollama (or the configured server), "
+            f"then test: curl {url.rstrip('/')}/models")
     if model not in served and f"{model}:latest" not in served:
-        die(f"le modèle d'embeddings « {model} » n'est pas servi par {url} (servis : {', '.join(served) or 'aucun'}). "
-            "Ollama : `ollama pull bge-m3` ; vérifiez le nom exact avec `ollama list`.")
-    print(f"   embeddings : {url} — modèle « {model} » servi : OK")
+        die(f"the embeddings model '{model}' is not served by {url} (served: {', '.join(served) or 'none'}). "
+            "Ollama: `ollama pull bge-m3`; check the exact name with `ollama list`.")
+    print(f"   embeddings: {url} — model '{model}' served: OK")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--country", required=True, help="code de la base (ex. CM)")
-    ap.add_argument("--src", required=True, help="dossier contenant DIRECTEMENT les PDF de cette base (ex. …/alerte/data/docs/CM)")
+    ap.add_argument("--country", required=True, help="base code (e.g. CM)")
+    ap.add_argument("--src", required=True, help="folder containing the PDFs of this base DIRECTLY (e.g. …/alerte/data/docs/CM)")
     ap.add_argument("--scope-kind", default="country", choices=["country", "global", "organization"],
-                    help="type de base : country (CM, AE, GL : défaut) ; organization pour ITU (stockée sous blobs/knowledge_sources/organizations/ITU)")
-    ap.add_argument("--curation", default=str(CURATION), help="fichier de métadonnées d'auteur (défaut : knowledge_bases/curation/documents.curation.json)")
-    ap.add_argument("--workspace-name", default="ALERTE — Demonstration", help="nom de l'espace créé s'il n'en existe aucun")
+                    help="base type: country (CM, AE, GL: default); organization for ITU (stored under blobs/knowledge_sources/organizations/ITU)")
+    ap.add_argument("--curation", default=str(CURATION), help="author metadata file (default: knowledge_bases/curation/documents.curation.json)")
+    ap.add_argument("--workspace-name", default="ALERTE — Demonstration", help="name of the workspace created if none exists")
     ap.add_argument("--allow-partial", action="store_true",
-                    help="continuer même si le dossier ne contient pas TOUS les documents attendus par le fichier de curation (essai sur un échantillon)")
-    ap.add_argument("--publish", action="store_true", help="publier la base à la fin (refusé si des vecteurs manquent)")
-    ap.add_argument("--note", default="Base reconstruite à partir des PDF", help="note de publication")
+                    help="continue even if the folder does not contain ALL the documents expected by the curation file (trial on a sample)")
+    ap.add_argument("--publish", action="store_true", help="publish the base at the end (refused if vectors are missing)")
+    ap.add_argument("--note", default="Base rebuilt from the PDFs", help="publication note")
     a = ap.parse_args()
     cc = a.country.upper()
     total = 8
@@ -101,80 +101,80 @@ def main() -> int:
     manifest = (data_dir if data_dir.is_absolute() else BACKEND / data_dir) / f"migration_manifest_{cc}.jsonl"
     manifest.parent.mkdir(parents=True, exist_ok=True)
 
-    step(0, total, "Contrôles préalables")
+    step(0, total, "Preliminary checks")
     src = Path(a.src).expanduser().resolve()
     pdfs = sorted(src.glob("*.pdf")) if src.is_dir() else []
     if not pdfs:
-        die(f"aucun PDF trouvé directement dans {src}. Le dossier doit contenir les fichiers .pdf de la base {cc} "
-            "(ils ne sont pas dans le dépôt git : demandez le dossier `alerte/data/docs` à l'équipe).")
+        die(f"no PDF found directly in {src}. The folder must contain the .pdf files of base {cc} "
+            "(they are not in the git repository: ask the team for the `alerte/data/docs` folder).")
     cur = Path(a.curation)
-    print(f"   {len(pdfs)} PDF dans {src}")
+    print(f"   {len(pdfs)} PDF(s) in {src}")
     if not cur.is_file():
-        die(f"fichier de curation introuvable : {cur}")
+        die(f"curation file not found: {cur}")
     check_embedder()
 
-    step(1, total, "Espace de travail")
+    step(1, total, "Workspace")
     r = cli("knowledge", "kb-list", capture=True)
     out = (r.stdout or "") + (r.stderr or "")
-    if r.returncode != 0 and ("aucun espace" in out or "cli.no_workspace" in out):
+    if r.returncode != 0 and ("no workspace" in out or "cli.no_workspace" in out):
         c = cli("workspace", "create", "--name", a.workspace_name, capture=True)
         print(c.stdout, end="")
         if c.returncode != 0:
-            die("création de l'espace impossible : " + (c.stderr or "").strip()[-300:])
-        print("\n   >>> COPIEZ le jeton propriétaire ci-dessus : il ne sera PLUS affiché (il sert à vous connecter à l'interface, écran /access).")
+            die("workspace creation failed: " + (c.stderr or "").strip()[-300:])
+        print("\n   >>> COPY the owner token above: it will NOT be displayed again (you need it to log in to the interface, /access screen).")
         r = cli("knowledge", "kb-list", capture=True)
         out = (r.stdout or "") + (r.stderr or "")
     elif r.returncode != 0:
-        die("lecture de l'espace impossible : " + out.strip()[-400:])
+        die("workspace read failed: " + out.strip()[-400:])
     else:
-        print("   un espace existe déjà (son jeton n'est pas réaffiché : c'est celui noté lors de sa création).")
+        print("   a workspace already exists (its token is not displayed again: it is the one noted at creation).")
 
-    step(2, total, f"Base « {cc} »")
+    step(2, total, f"Base '{cc}'")
     if re.search(rf"^{re.escape(cc)}\s", out, re.M):
-        print(f"   la base {cc} existe déjà : conservée.")
+        print(f"   base {cc} already exists: kept.")
     else:
         if cli("knowledge", "kb-create", "--code", cc, "--name", cc, "--scope-kind", a.scope_kind).returncode != 0:
-            die(f"création de la base {cc} impossible.")
+            die(f"creation of base {cc} failed.")
 
-    step(3, total, "Copie des PDF dans le stockage (la source reste intacte)")
+    step(3, total, "Copying the PDFs into storage (the source stays intact)")
     scope_dir = f"organizations/{cc}" if a.scope_kind == "organization" else cc
     if cli("knowledge", "sources-migrate", "--map", f"{scope_dir}={src}", "--apply", "--manifest", str(manifest)).returncode != 0:
-        die("copie des PDF impossible.")
+        die("copying the PDFs failed.")
 
-    step(4, total, "Enregistrement des documents")
+    step(4, total, "Registering the documents")
     if cli("knowledge", "adopt", "--country", cc, "--manifest", str(manifest)).returncode != 0:
-        die("enregistrement des documents impossible.")
+        die("registering the documents failed.")
 
-    step(5, total, "Métadonnées d'auteur (titres, types, fiabilité)")
+    step(5, total, "Author metadata (titles, types, reliability)")
     cu = cli("knowledge", "curate", "--country", cc, "--curation", str(cur), "--manifest", str(manifest))
     if cu.returncode != 0:
         if not a.allow_partial:
-            die("des documents attendus par le fichier de curation sont ABSENTS du dossier source (lignes « non appliqué … not_in_manifest » "
-                "ci-dessus) : la base serait incomplète. Complétez le dossier avec TOUS les PDF fournis par l'équipe, ou, pour un simple essai "
-                "sur un échantillon, ajoutez --allow-partial. (Les documents déjà copiés sont conservés ; relancer est sans danger.)")
-        print("   AVERTISSEMENT : base PARTIELLE (--allow-partial) : à ne pas présenter comme complète.")
+            die("documents expected by the curation file are MISSING from the source folder ('not applied … not_in_manifest' lines "
+                "above): the base would be incomplete. Complete the folder with ALL the PDFs provided by the team, or, for a simple trial "
+                "on a sample, add --allow-partial. (Documents already copied are kept; rerunning is safe.)")
+        print("   WARNING: PARTIAL base (--allow-partial): do not present it as complete.")
 
-    step(6, total, "Construction : extraction/OCR, découpage, vecteurs, index, cohérence (long : plusieurs minutes à plusieurs heures sur CPU)")
+    step(6, total, "Build: extraction/OCR, chunking, vectors, index, consistency (long: several minutes to several hours on CPU)")
     b = cli("knowledge", "build", "--country", cc, "--steps", "process,embed,index,check")
     if b.returncode != 0:
-        print("\n   La construction s'est arrêtée avant la fin. Relancez la MÊME commande : elle reprend là où elle s'est arrêtée "
-              "(`ReadTimeout` : augmentez ALERTE_EMBED_TIMEOUT_S et baissez ALERTE_EMBED_BATCH_SIZE dans backend/.env).")
+        print("\n   The build stopped before the end. Rerun the SAME command: it resumes where it stopped "
+              "(`ReadTimeout`: increase ALERTE_EMBED_TIMEOUT_S and lower ALERTE_EMBED_BATCH_SIZE in backend/.env).")
 
-    step(7, total, "État final")
+    step(7, total, "Final state")
     cli("knowledge", "status", "--country", cc)
     ck = cli("knowledge", "check", "--country", cc)
 
     step(8, total, "Publication")
     if b.returncode != 0 or ck.returncode != 0:
-        print("   NON publiée : la base n'est pas complète (voir ci-dessus). Corrigez puis relancez.")
+        print("   NOT published: the base is not complete (see above). Fix, then rerun.")
         return 2
     if a.publish:
         if cli("knowledge", "publish", "--country", cc, "--note", a.note).returncode != 0:
-            print("   Publication REFUSÉE (vecteurs incomplets ou documents en échec) : voir le message ci-dessus.")
+            print("   Publication REFUSED (incomplete vectors or failed documents): see the message above.")
             return 3
-        print(f"\nBase {cc} construite, vérifiée et publiée.")
+        print(f"\nBase {cc} built, verified and published.")
     else:
-        print(f"   Base complète et vérifiée. Pour la publier : python -m app.cli knowledge publish --country {cc} --note \"v1\"")
+        print(f"   Base complete and verified. To publish it: python -m app.cli knowledge publish --country {cc} --note \"v1\"")
     return 0
 
 

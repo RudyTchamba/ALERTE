@@ -20,7 +20,7 @@ class ORM(BaseModel):
 class ModelProfileCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     provider: Provider
-    endpoint_ref: str | None = Field(default=None, pattern=ENV_NAME, description="NOM d'une variable d'environnement")
+    endpoint_ref: str | None = Field(default=None, pattern=ENV_NAME, description="NAME of an environment variable")
     model: str | None = Field(default=None, max_length=200)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, ge=16, le=32768)
@@ -56,7 +56,7 @@ def _check_tools(v: list[str] | None) -> list[str] | None:
         return v
     bad = [t for t in v if t not in TOOLS]
     if bad:
-        raise ValueError(f"outil(s) inconnu(s) : {bad}")
+        raise ValueError(f"unknown tool(s): {bad}")
     return list(dict.fromkeys(v))
 
 
@@ -69,7 +69,7 @@ def _check_limits(v: dict[str, int] | None) -> dict[str, int] | None:
         if k == "max_legal_calls_per_inject":
             k = "max_legal_calls"
         if k not in allowed or not isinstance(val, int) or not allowed[k][0] <= val <= allowed[k][1]:
-            raise ValueError(f"limite invalide : {k}={val}")
+            raise ValueError(f"invalid limit: {k}={val}")
         out[k] = val
     return out
 

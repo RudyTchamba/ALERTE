@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from ..contracts import Embedder, Hit, LexicalIndex, SearchFilters, SearchScope, VectorIndex
+from ..contracts import Embedder, Hit, LexicalIndex, SearchFilters, SearchScope, VectorIndex, normalize_language
 from .indexes import NumpyExactIndex, count_scope_chunks, scope_conditions
 from .models import Chunk, Document, DocumentVersion, KnowledgeBase
 from .textproc import article_in_query, article_number, expand_query
@@ -101,8 +101,8 @@ class HybridSearchService:
                 continue
             if filters and filters.article and article_number(chunk.article) != article_number(filters.article):
                 continue
-            if filters and filters.languages and (chunk.language or "") not in filters.languages:
-                continue
+            if filters and filters.languages and normalize_language(chunk.language) not in {normalize_language(x) for x in filters.languages}:
+                continue  # comparaison sur le code canonique : `FR`, `fr-FR`, `fra` valent `fr` ; `und` reste `und`
             out.append({"chunk": chunk, "code": code, "authority": AUTHORITY.get(reliability or "", 0.9)})
         return out
 

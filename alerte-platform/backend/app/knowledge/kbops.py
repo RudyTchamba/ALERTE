@@ -30,14 +30,14 @@ log = logging.getLogger("alerte.knowledge.ops")
 def get_kb(session: Session, ws: str, kb_id: str, *, allow_archived: bool = True) -> KnowledgeBase:
     kb = session.scalar(select(KnowledgeBase).where(KnowledgeBase.id == kb_id, KnowledgeBase.workspace_id == ws))
     if kb is None or (not allow_archived and kb.archived_at):
-        raise NotFound("base de connaissances introuvable", code="kb.not_found")
+        raise NotFound("knowledge base not found", code="kb.not_found")
     return kb
 
 
 def get_document(session: Session, ws: str, doc_id: str) -> Document:
     d = session.scalar(select(Document).where(Document.id == doc_id, Document.workspace_id == ws))
     if d is None:
-        raise NotFound("document introuvable", code="kb.document.not_found")
+        raise NotFound("document not found", code="kb.document.not_found")
     return d
 
 
@@ -53,16 +53,16 @@ def store_upload(rt: KnowledgeRuntime, session: Session, stream: BinaryIO, filen
     name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
     if ext not in ALLOWED_EXTENSIONS:
-        raise AppError(f"extension non autorisée : {ext or '(aucune)'}", code="kb.document.bad_type", status_code=415,
+        raise AppError(f"extension not allowed: {ext or '(none)'}", code="kb.document.bad_type", status_code=415,
                        details={"allowed": sorted(ALLOWED_EXTENSIONS)})
     limit = rt.settings.upload_max_mb * 1024 * 1024
     try:
         sha, size = rt.blobs.put_stream(stream, max_bytes=limit)
     except ValueError as exc:
-        raise AppError(f"fichier trop volumineux (maximum {rt.settings.upload_max_mb} Mo)",
+        raise AppError(f"file too large (maximum {rt.settings.upload_max_mb} MB)",
                        code="kb.document.too_large", status_code=413) from exc
     if size == 0:
-        raise Unprocessable("fichier vide", code="kb.document.empty")
+        raise Unprocessable("empty file", code="kb.document.empty")
     path = rt.blobs.path_for(sha)
     try:
         with path.open("rb") as fh:
@@ -84,17 +84,17 @@ def store_original(rt: KnowledgeRuntime, session: Session, kb: KnowledgeBase, st
     name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
     if ext not in ALLOWED_EXTENSIONS:
-        raise AppError(f"extension non autorisée : {ext or '(aucune)'}", code="kb.document.bad_type", status_code=415,
+        raise AppError(f"extension not allowed: {ext or '(none)'}", code="kb.document.bad_type", status_code=415,
                        details={"allowed": sorted(ALLOWED_EXTENSIONS)})
     limit = rt.settings.upload_max_mb * 1024 * 1024
     try:
         staged = S.stage_stream(rt.settings.sources_dir, stream, max_bytes=limit)
     except ValueError as exc:
-        raise AppError(f"fichier trop volumineux (maximum {rt.settings.upload_max_mb} Mo)",
+        raise AppError(f"file too large (maximum {rt.settings.upload_max_mb} MB)",
                        code="kb.document.too_large", status_code=413) from exc
     try:
         if staged.size == 0:
-            raise Unprocessable("fichier vide", code="kb.document.empty")
+            raise Unprocessable("empty file", code="kb.document.empty")
         try:
             with staged.tmp.open("rb") as fh:
                 sniff_kind(ext, fh.read(4096), staged.tmp)
@@ -113,7 +113,7 @@ def _check_duplicate(session: Session, kb_id: str, sha: str) -> None:
                           .where(DocumentVersion.kb_id == kb_id, DocumentVersion.blob_sha256 == sha,
                                  DocumentVersion.status != "retired").limit(1)).first()
     if dup:
-        raise Conflict("ce fichier (même SHA-256) est déjà dans la base", code="kb.document.duplicate",
+        raise Conflict("this file (same SHA-256) is already in the knowledge base", code="kb.document.duplicate",
                        details={"document_id": dup[0], "document_code": dup[1], "sha256": sha})
 
 
@@ -137,7 +137,7 @@ def create_document(session: Session, ws: str, kb: KnowledgeBase, sha: str, size
             n += 1
             code = f"DOC-{n:04d}"
     elif session.scalar(select(Document.id).where(Document.kb_id == kb.id, Document.code == code)):
-        raise Conflict("code de document déjà utilisé dans cette base", code="kb.document.code_taken")
+        raise Conflict("document code already used in this knowledge base", code="kb.document.code_taken")
     fields = {k: v for k, v in meta.items() if k in {"doc_type", "doc_number", "doc_date", "jurisdiction", "language",
                                                      "source_url", "reliability", "validity", "license_spdx",
                                                      "redistribution", "evidence_default", "accessed_at"} and v is not None}
@@ -151,7 +151,7 @@ def create_document(session: Session, ws: str, kb: KnowledgeBase, sha: str, size
     session.add(ver)
     session.flush()
     from .services.pipeline import set_state
-    set_state(session, ver, "uploaded", "fichier reçu et enregistré")
+    set_state(session, ver, "uploaded", "file received and recorded")
     return doc, ver
 
 
@@ -167,7 +167,7 @@ def add_version(session: Session, ws: str, doc: Document, sha: str, size: int, f
     session.add(ver)
     session.flush()
     from .services.pipeline import set_state
-    set_state(session, ver, "uploaded", "nouvelle version reçue")
+    set_state(session, ver, "uploaded", "new version received")
     return ver
 
 
@@ -184,13 +184,13 @@ def create_kb(rt: KnowledgeRuntime, session: Session, ws: str, *, code: str | No
     code = code or slugify_code(name)
     sk = scope_kind or ("global" if kind == "global_practices" else "country")
     if sk not in SCOPE_KINDS:
-        raise Unprocessable(f"type de périmètre inconnu : {sk} (valides : {', '.join(SCOPE_KINDS)})", code="kb.scope_kind.invalid")
+        raise Unprocessable(f"unknown scope type: {sk} (valid: {', '.join(SCOPE_KINDS)})", code="kb.scope_kind.invalid")
     try:
         S.scope_relpath(sk, code)  # le code doit pouvoir servir de nom de dossier
     except S.SourceError as exc:
         raise Unprocessable(str(exc), code=exc.code) from exc
     if session.scalar(select(KnowledgeBase.id).where(KnowledgeBase.workspace_id == ws, KnowledgeBase.code == code)):
-        raise Conflict("code de base déjà utilisé", code="kb.code_taken")
+        raise Conflict("knowledge base code already used", code="kb.code_taken")
     kb = KnowledgeBase(workspace_id=ws, code=code, name=name, description=description, country_id=country_id, domain=domain,
                        kind=kind, scope_kind=sk, languages=languages or [], chunking_params={**DEFAULT_PARAMS, **(chunking_params or {})})
     session.add(kb)
@@ -223,16 +223,16 @@ def adopt_file(rt: KnowledgeRuntime, session: Session, kb: KnowledgeBase, relpat
     from .services import sources as S
     scope = PL.kb_scope(kb)
     if not relpath.startswith(scope + "/") or relpath.count("/") != scope.count("/") + 1:
-        raise AppError(f"ce fichier n'est pas dans le dossier du périmètre de la base ({scope})", code="kb.adopt.wrong_scope", status_code=422)
+        raise AppError(f"this file is not in the scope folder of the knowledge base ({scope})", code="kb.adopt.wrong_scope", status_code=422)
     try:
         path = S.resolve(rt.settings.sources_dir, relpath)
     except S.SourceError as exc:
         raise AppError(str(exc), code=exc.code, status_code=422) from exc
     if not path.is_file():
-        raise NotFound("fichier introuvable", code="kb.adopt.missing")
+        raise NotFound("file not found", code="kb.adopt.missing")
     ext = path.suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
-        raise AppError(f"extension non autorisée : {ext}", code="kb.document.bad_type", status_code=415)
+        raise AppError(f"extension not allowed: {ext}", code="kb.document.bad_type", status_code=415)
     try:
         with path.open("rb") as fh:
             sniff_kind(ext, fh.read(4096), path)
@@ -253,8 +253,8 @@ def retire_document(session: Session, ws: str, doc_id: str) -> Document:
 # --------------------------------------------------------------------------- embeddings (job reprenable par chunk)
 def _check_fingerprint(kb: KnowledgeBase, key: str, reembed: bool) -> None:
     if kb.embedder_key and kb.embedder_key != key and not reembed:
-        raise Conflict("la base contient des vecteurs d'une autre empreinte d'embedder : refus de mélanger "
-                       "(utiliser reembed=true pour tout recalculer)", code="kb.embedder_mismatch",
+        raise Conflict("the knowledge base holds vectors from a different embedder fingerprint: refusing to mix them "
+                       "(use reembed=true to recompute everything)", code="kb.embedder_mismatch",
                        details={"kb_embedder_key": kb.embedder_key, "current_embedder_key": key,
                                 "kb_fingerprint": kb.embedder_fingerprint})
 
@@ -295,7 +295,7 @@ def embed_kb(rt: KnowledgeRuntime, job: JobContext | None, kb_id: str, *, versio
         batch = pending[i:i + bs]
         vecs = rt.embedder.embed([b[1] for b in batch])
         if len(vecs) != len(batch) or any(len(v) != fp.dimension for v in vecs):
-            raise EmbedderError("dimension/nombre de vecteurs incohérent avec l'empreinte : refus de mélanger")
+            raise EmbedderError("vector dimension/count inconsistent with the fingerprint: refusing to mix")
         with rt.factory() as s:  # un commit par lot : une interruption ne perd que le lot en cours
             s.add_all([ChunkEmbedding(chunk_id=b[0], embedder_key=key, dim=fp.dimension, vector=vec_to_blob(v), created_at=utcnow())
                        for b, v in zip(batch, vecs, strict=True)])
@@ -345,7 +345,7 @@ def reindex_kb(rt: KnowledgeRuntime, job: JobContext | None, kb_id: str) -> dict
                 c.search_text = st
                 prepared.append((c.id, st, chunk_fts_row(c)))
         if job:
-            job.update(0.8 * min(1.0, (i + 500) / max(1, len(ids))), f"analyse {min(i + 500, len(ids))}/{len(ids)}")
+            job.update(0.8 * min(1.0, (i + 500) / max(1, len(ids))), f"analysis {min(i + 500, len(ids))}/{len(ids)}")
     with rt.factory() as s:
         fts_delete_kb(s, kb_id)
         for cid, st, row in prepared:
@@ -353,7 +353,7 @@ def reindex_kb(rt: KnowledgeRuntime, job: JobContext | None, kb_id: str) -> dict
             fts_insert(s, [row])
         s.commit()
     if job:
-        job.update(1.0, f"{len(prepared)} chunk(s) réindexé(s)")
+        job.update(1.0, f"{len(prepared)} chunk(s) reindexed")
     n = len(prepared)
     with rt.factory() as s:
         key = s.get(KnowledgeBase, kb_id).embedder_key
@@ -398,10 +398,10 @@ def publish_kb(session: Session, ws: str, kb_id: str, note: str | None) -> KBVer
     vers = session.scalars(select(DocumentVersion).join(Document, Document.current_version_id == DocumentVersion.id)
                            .where(Document.kb_id == kb_id, Document.workspace_id == ws)).all()
     if any(v.status == "processing" for v in vers):
-        raise Conflict("des documents sont encore en cours de traitement", code="kb.publish.processing")
+        raise Conflict("some documents are still being processed", code="kb.publish.processing")
     items = sorted((v for v in vers if v.status in ("ready", "needs_review")), key=lambda v: v.id)
     if not items:
-        raise Unprocessable("aucune version de document prête à publier", code="kb.publish.empty")
+        raise Unprocessable("no document version ready to publish", code="kb.publish.empty")
     entries = []
     for v in items:
         hashes = session.scalars(select(Chunk.text_sha256).where(Chunk.document_version_id == v.id)
@@ -411,13 +411,13 @@ def publish_kb(session: Session, ws: str, kb_id: str, note: str | None) -> KBVer
     missing = missing_vectors(session, kb, [v.id for v in items])
     if missing:
         total, absent = missing
-        raise Conflict(f"vectorisation incomplète : {total - absent}/{total} extraits ont un vecteur. Une base sans tous ses vecteurs "
-                       "ne peut pas être publiée : relancez le calcul des embeddings (étape « embed »), puis publiez.",
+        raise Conflict(f"vectorization incomplete: {total - absent}/{total} passages have a vector. A knowledge base without all its vectors "
+                       "cannot be published: rerun the embeddings computation ('embed' step), then publish.",
                        code="kb.publish.vectors_incomplete", details={"chunks": total, "missing": absent, "embedder_key": kb.embedder_key})
     manifest = canonical_sha256({"kb_id": kb.id, "items": entries})
     last = session.scalar(select(KBVersion).where(KBVersion.kb_id == kb_id).order_by(KBVersion.version_no.desc()).limit(1))
     if last and last.manifest_sha256 == manifest:
-        raise Conflict("aucun changement depuis la dernière version publiée", code="kb.publish.unchanged",
+        raise Conflict("no change since the last published version", code="kb.publish.unchanged",
                        details={"kb_version_id": last.id, "version_no": last.version_no})
     kv = KBVersion(workspace_id=ws, kb_id=kb_id, version_no=(last.version_no + 1) if last else 1, note=note,
                    manifest_sha256=manifest)
@@ -450,7 +450,7 @@ def quality_report(rt: KnowledgeRuntime, session: Session, ws: str, kb_id: str) 
         redistribution[d.redistribution] = redistribution.get(d.redistribution, 0) + 1
         seen.setdefault(v.blob_sha256, []).append(d.code)
         if v.status != "retired" and rep.get("chars_total", 1 << 30) < 500:
-            alerts.append(f"{d.code} : moins de 500 caractères utiles")
+            alerts.append(f"{d.code}: fewer than 500 useful characters")
         docs.append({"document_id": d.id, "code": d.code, "title": d.title, "status": v.status,
                      "extraction_quality": v.extraction_quality, "pages": rep.get("pages"),
                      "ocr_pct": rep.get("ocr_pct"), "articles_detected": rep.get("articles_detected"),

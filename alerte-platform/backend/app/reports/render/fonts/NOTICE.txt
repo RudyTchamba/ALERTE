@@ -1,0 +1,11 @@
+Fonts embedded with the reports module (offline PDF rendering, no dependency on system fonts).
+
+Noto Sans (Regular, Bold, Italic) and Noto Sans Arabic (Regular, Bold) - Copyright Google LLC / The Noto Project
+Authors, SIL Open Font License 1.1 (text: LICENSE-OFL-Noto.txt). Source: Debian package fonts-noto-core
+20201225 (https://github.com/googlei18n/noto-fonts). No "Reserved Font Name" declared.
+
+The files have been SUBSET (fontTools, layout features kept) to reduce their size:
+basic Latin / Latin Extended-A, general punctuation, a few symbols; Arabic (U+0600-06FF, 0750-077F, FB50-FDFF, FE70-FEFF).
+A character outside these ranges falls back to the engine's generic font (the glyph may be missing).
+Limit: Arabic script is covered (contextual forms, ligatures, right-to-left direction via dir="rtl");
+other scripts (CJK, Devanagari...) are not embedded.

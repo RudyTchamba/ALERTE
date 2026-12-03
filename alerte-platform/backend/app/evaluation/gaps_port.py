@@ -50,6 +50,7 @@ def read_gaps(ctx: Any, session: Session, workspace_id: str, exercise_id: str) -
     for g in gs.list_gaps(session, workspace_id, "owner", exercise=exercise_id):
         parts = gs.gap_detail_parts(session, g)
         d = _plain(g, GAP_FIELDS)
+        d["description"] = gs.display_description(g)  # rapports : jamais la phrase historique non calibrée comme constat actuel
         d["evidence"] = [_plain(e, ("id", "kind", "role", "ref", "excerpt", "is_agent")) for e in parts["evidence"]]
         d["negative_searches"] = parts["negative_searches"]
         d["references"] = parts["references"]

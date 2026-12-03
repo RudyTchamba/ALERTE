@@ -17,23 +17,23 @@ MODEL="${MODEL:-Qwen/Qwen2.5-32B-Instruct-AWQ}"
 IMAGE="${VLLM_IMAGE:-vllm/vllm-openai:v0.8.5}"
 ENV_FILE=/etc/alerte-vllm.env
 
-echo "== 1/5 Vérification du GPU et de Docker"
-nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || { echo "GPU NVIDIA introuvable : mauvaise AMI ou mauvais type d'instance"; exit 1; }
-docker info >/dev/null 2>&1 || { echo "Docker indisponible : utiliser l'AMI Deep Learning Base (Ubuntu)"; exit 1; }
+echo "== 1/5 Checking the GPU and Docker"
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || { echo "NVIDIA GPU not found: wrong AMI or wrong instance type"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker unavailable: use the Deep Learning Base AMI (Ubuntu)"; exit 1; }
 # Contexte : 16384 jetons si le GPU a >= 40 Go, sinon 8192 (A10G 24 Go : 16384 laisse trop peu de marge mémoire)
 GPU_MIB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1 | tr -d ' ')"
 MAX_LEN="${MAX_MODEL_LEN:-$([ "${GPU_MIB:-0}" -ge 40000 ] && echo 16384 || echo 8192)}"
-echo "  contexte max : $MAX_LEN jetons"
+echo "  max context: $MAX_LEN tokens"
 # Disque : l'AMI occupe déjà ~60 Go ; image vLLM (~10 Go) + modèle (10 à 20 Go) exigent ~35 Go libres
 FREE_GB="$(df -BG --output=avail / | tail -1 | tr -dc '0-9')"
 if [ "${FREE_GB:-0}" -lt 35 ]; then
-  echo "Disque presque plein (${FREE_GB} Go libres, 35 nécessaires). Agrandir le volume à 150 Go (EC2 → Volumes →"
-  echo "Modifier), puis : sudo TMPDIR=/opt/dlami/nvme growpart /dev/nvme0n1 1 && sudo resize2fs /dev/nvme0n1p1"
+  echo "Disk almost full (${FREE_GB} GB free, 35 needed). Grow the volume to 150 GB (EC2 → Volumes →"
+  echo "Modify), then: sudo TMPDIR=/opt/dlami/nvme growpart /dev/nvme0n1 1 && sudo resize2fs /dev/nvme0n1p1"
   exit 1
 fi
-docker run --rm --gpus all "$IMAGE" nvidia-smi >/dev/null 2>&1 || echo "  (premier téléchargement de l'image vLLM : quelques minutes)"
+docker run --rm --gpus all "$IMAGE" nvidia-smi >/dev/null 2>&1 || echo "  (first download of the vLLM image: a few minutes)"
 
-echo "== 2/5 Clé d'API (conservée entre deux lancements)"
+echo "== 2/5 API key (kept between two runs)"
 if ! sudo test -f "$ENV_FILE"; then
   KEY="$(openssl rand -hex 24)"
   echo "VLLM_API_KEY=$KEY" | sudo tee "$ENV_FILE" >/dev/null
@@ -41,7 +41,7 @@ if ! sudo test -f "$ENV_FILE"; then
 fi
 KEY="$(sudo sed -n 's/^VLLM_API_KEY=//p' "$ENV_FILE")"
 
-echo "== 3/5 Lancement de vLLM ($MODEL) — redémarre tout seul avec l'instance"
+echo "== 3/5 Starting vLLM ($MODEL) — restarts by itself with the instance"
 sudo mkdir -p /opt/hf-cache
 docker rm -f alerte-vllm >/dev/null 2>&1 || true
 docker run -d --name alerte-vllm --restart unless-stopped --gpus all --ipc=host \
@@ -49,29 +49,29 @@ docker run -d --name alerte-vllm --restart unless-stopped --gpus all --ipc=host 
   "$IMAGE" --model "$MODEL" --served-model-name "$MODEL" --max-model-len "$MAX_LEN" \
   --gpu-memory-utilization 0.92 --api-key "$KEY" >/dev/null
 
-echo "== 4/5 Attente du modèle (téléchargement + chargement : 5 à 15 min la première fois)"
+echo "== 4/5 Waiting for the model (download + loading: 5 to 15 min the first time)"
 for i in $(seq 1 180); do
   if curl -sf -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/models >/dev/null; then break; fi
   if ! docker ps --format '{{.Names}}' | grep -q '^alerte-vllm$'; then
-    echo "vLLM s'est arrêté. Dernières lignes du journal :"; docker logs --tail 40 alerte-vllm; exit 1
+    echo "vLLM stopped. Last lines of the log:"; docker logs --tail 40 alerte-vllm; exit 1
   fi
   sleep 10
 done
-curl -sf -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/models >/dev/null || { echo "Délai dépassé : docker logs alerte-vllm"; exit 1; }
+curl -sf -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/v1/models >/dev/null || { echo "Timeout: docker logs alerte-vllm"; exit 1; }
 
-echo "== 5/5 Test d'une réponse JSON"
+echo "== 5/5 Testing a JSON response"
 curl -s -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" http://127.0.0.1:8000/v1/chat/completions \
   -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Réponds en JSON {\\\"ok\\\":true}\"}],\"max_tokens\":20,\"temperature\":0}" \
   | head -c 300; echo
 
 cat <<EOF
 
-✅ Serveur prêt.
-   Modèle   : $MODEL
-   Clé d'API: $KEY      (à recopier dans la commande init-aws ci-dessous, ne pas la partager)
+✅ Server ready.
+   Model    : $MODEL
+   API key  : $KEY      (copy it into the init-aws command below, do not share it)
 
-Sur TON PORTABLE :
-  1) tunnel (laisser ouvert) :  ssh -i <ta-cle.pem> -N -L 8001:127.0.0.1:8000 ubuntu@<IP-publique>
-  2) préréglage :              python3 scripts/llm_target.py init-aws --url http://localhost:8001/v1 --model $MODEL --key $KEY
-  3) bascule :                 python3 scripts/llm_target.py aws   (puis redémarrer dev.py)
+On YOUR LAPTOP:
+  1) tunnel (leave it open):    ssh -i <ta-cle.pem> -N -L 8001:127.0.0.1:8000 ubuntu@<IP-publique>
+  2) preset:                   python3 scripts/llm_target.py init-aws --url http://localhost:8001/v1 --model $MODEL --key $KEY
+  3) switch:                   python3 scripts/llm_target.py aws   (then restart dev.py)
 EOF

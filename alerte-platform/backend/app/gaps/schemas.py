@@ -30,8 +30,14 @@ class NegativeSearchOut(ORM):
     coverage_missing: list
     top_hits: list
     verdict: str
+    effective_verdict: str | None = None   # lecture prudente : une ligne historique (`legacy`) est « inconclusive », jamais « no_hit »
+    legacy: bool = False
+    neg_version: str | None = None
+    reasons: list = []
+    measures: dict | None = None
     run_at: dt.datetime
     statement: str = ""
+    statement_en: str = ""
 
 
 class ReviewOut(ORM):

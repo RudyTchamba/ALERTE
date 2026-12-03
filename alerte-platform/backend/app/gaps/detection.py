@@ -151,6 +151,7 @@ class GapCandidate:
     # renseignés par l'engine / scoring
     neg_status: str = "pending"             # pending | ran | unavailable
     strong_hit: bool = False
+    neg_verdict: str | None = None          # strong_hit | weak_hit | no_hit | inconclusive | unavailable (None : pas de recherche)
     corpus_documents: int | None = None
     coverage: float | None = None
     artifact: bool = False
@@ -294,12 +295,12 @@ def _evaluate(ctx: _Ctx, rule: GapRule, d: Demand) -> None:
             "institutions_checked": concerned, "registry_states": {i: reg.state(i) for i in concerned}}}))
         if state != "reviewed_complete":
             c.basis = "inferred"
-            c.note("registre non revu : absence déduite par règle, jamais « documentée »")
+            c.note("registry not reviewed: absence inferred by rule, never \"documented\"")
         for m in prop:
             c.proposed_mandate = True
             c.basis = "inferred"
             c.add_evidence(_mand_ev(m, "context"))
-            c.note("mandat proposé non validé")
+            c.note("proposed mandate not validated")
         c.add_evidence(ev_inject)
         _merge(ctx, c)
     elif rule.evaluator == "overlap":
@@ -313,10 +314,10 @@ def _evaluate(ctx: _Ctx, rule: GapRule, d: Demand) -> None:
         c.registry_state = reg.worst_state(concerned)
         if c.registry_state != "reviewed_complete":  # « pas de chef de file » est une absence : intégrité du registre
             c.basis = "inferred"
-            c.note("registre non revu : absence de chef de file déduite par règle")
+            c.note("registry not reviewed: absence of a lead inferred by rule")
         if holders(reg, d.action_code, ("lead",), "action", ctx.domains, proposed=True):
             c.basis, c.proposed_mandate = "inferred", True
-            c.note("mandat proposé non validé")
+            c.note("proposed mandate not validated")
         for m in powers:
             c.add_evidence(_mand_ev(m))
         c.add_evidence(ev_inject)
@@ -342,7 +343,7 @@ def _evaluate(ctx: _Ctx, rule: GapRule, d: Demand) -> None:
         c.registry_state = reg.worst_state(insts)
         if c.registry_state != "reviewed_complete":
             c.basis = "inferred"
-            c.note("registre non revu : absence de procédure déduite par règle")
+            c.note("registry not reviewed: absence of a procedure inferred by rule")
         for m in hold:
             c.add_evidence(_mand_ev(m))
         c.add_evidence(ev_inject)
@@ -357,7 +358,7 @@ def _evaluate(ctx: _Ctx, rule: GapRule, d: Demand) -> None:
             c.registry_state = reg.state(m.institution_id)
             if c.registry_state != "reviewed_complete":
                 c.basis = "inferred"
-                c.note("registre non revu : dépendance non résolue déduite par règle")
+                c.note("registry not reviewed: unresolved dependency inferred by rule")
             c.add_evidence(_mand_ev(m))
             c.add_evidence(ev_inject)
             _merge(ctx, c)
@@ -433,7 +434,7 @@ def _signal_candidates(ctx: _Ctx) -> None:
         concerned = insts or ctx.concerned(d)
         c = _new(ctx, rule, code, action, key_action, d, insts or list(d.recipients if d else ()), cat, sev,
                  "coordinator_signal", "observed" if alone_observed else "inferred",
-                 f"Signal {sig} émis par le coordinateur" + (f" (inject {ref})" if ref else ""),
+                 f"Signal {sig} emitted by the coordinator" + (f" (inject {ref})" if ref else ""),
                  absence=spec["absence"], ref=ref)
         if not ref and action is None:
             c.group_key += f"|{e['seq']}"
@@ -442,9 +443,9 @@ def _signal_candidates(ctx: _Ctx) -> None:
         sigrec = {"signal": sig, "observed": observed, "scripted": ctx.scripted, "seq": e["seq"], "inject_ref": ref}
         c.signals.append(sigrec)
         if ctx.scripted:
-            c.note("signal d'un exercice sans IA (scripted) : jamais « observé »")
+            c.note("signal from an exercise without AI (scripted): never \"observed\"")
         elif sig in ("ORPHAN_REQUEST", "NO_OWNER"):
-            c.note("signal seul : base « inferred » tant qu'aucune règle documentaire ne le corrobore")
+            c.note("signal alone: basis \"inferred\" until a documentary rule corroborates it")
         c.add_evidence(Ev("coordinator_signal", "supports", {"signal": sig, "seq": e["seq"], "inject_ref": ref,
                                                              "evidence": p.get("evidence") or {}}))
         if d:
@@ -504,17 +505,17 @@ def _hypotheses(ctx: _Ctx) -> None:
         if existing is not None:  # hypothèse corroborée par un candidat non-agent : simple contexte
             for a in agent_evs:
                 existing.add_evidence(a)
-            existing.note("hypothèse d'agent concordante (contexte, non comptée comme preuve)")
+            existing.note("matching agent hypothesis (context, not counted as evidence)")
             continue
         rule = RULES_BY_CODE.get(code)
         sev = rule.severity(d.tags if d else frozenset()) if rule else EXTENSIONS[code]["severity"]
         c = _new(ctx, rule, code, action, None, d, sorted(rec["insts"]), cat, sev, "agent_hypothesis", "hypothesis",
-                 f"Hypothèse d'agent : {text}" if text else "Hypothèse d'agent (sans texte)", ref=ref)
+                 f"Agent hypothesis: {text}" if text else "Agent hypothesis (no text)", ref=ref)
         if code.startswith("X") or not action:
             c.group_key = f"{code}|{action or '-'}|{hint or '-'}|{ref or '-'}"
         c.needs_negative_search = False
         c.registry_state = ctx.reg.worst_state(sorted(rec["insts"]))
-        c.note("hypothèse d'agent : jamais comptée comme constat (aucune preuve non-agent)")
+        c.note("agent hypothesis: never counted as a finding (no non-agent evidence)")
         for a in agent_evs:
             c.add_evidence(a)
         _merge(ctx, c)

@@ -229,5 +229,28 @@
     "baselineTitle": "Référence (sans réforme) — {{code}}",
     "reformTitle": "Et si… : {{summary}}",
     "fromMatrix": "Tester : confier ce mandat à {{inst}}"
-  }
+  },
+  "negVerdict": {
+    "strong_hit": "Contre-preuve trouvée",
+    "weak_hit": "Passage possiblement pertinent",
+    "no_hit": "Aucun passage pertinent retrouvé",
+    "inconclusive": "Non concluant",
+    "unavailable": "Recherche indisponible"
+  },
+  "negLegacy": "Version antérieure du moteur : non calibrée, absence non établie",
+  "negReason": {
+    "uncalibrated": "seuils non calibrés",
+    "no_passages": "aucun passage renvoyé",
+    "dense_unavailable": "signal sémantique indisponible",
+    "coverage_incomplete": "couverture documentaire incomplète",
+    "partial_failure": "requêtes partiellement en échec",
+    "und_excluded": "passages de langue indéterminée écartés",
+    "term_coverage_unavailable": "couverture par terme non calculable",
+    "scope_empty": "périmètre vide",
+    "all_queries_failed": "toutes les requêtes en échec",
+    "language_exclusion_unknown": "passages écartés par la langue non comptés",
+    "search_unavailable": "service de recherche indisponible",
+    "no_language": "aucune langue de recherche"
+  },
+  "negReasons": "Raisons"
 }

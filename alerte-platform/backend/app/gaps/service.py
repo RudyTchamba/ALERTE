@@ -1,6 +1,7 @@
 """Lecture, revue humaine (ajout seul), références, plan d'amélioration, comparaison d'exercices."""
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import select
@@ -17,7 +18,7 @@ from .models import (
     InternationalReference,
     NegativeSearch,
 )
-from .negative_search import NegativeResult
+from .negative_search import NegativeResult, legacy_safe_description, neutralize_legacy_statement
 from .schemas import GapPatch, ImprovementIn, ImprovementPatch, InternationalReferenceIn, ReviewIn
 
 TRANSITIONS = {"confirm": ({"proposed", "disputed"}, "confirmed"), "dispute": ({"proposed", "confirmed"}, "disputed"),
@@ -45,7 +46,7 @@ def visible_to(g: Gap, role: str) -> bool:
 def get_gap(session: Session, workspace_id: str, gap_id: str, role: str = "owner") -> Gap:
     g = session.scalar(select(Gap).where(Gap.id == gap_id, Gap.workspace_id == workspace_id))
     if g is None or not visible_to(g, role):
-        raise NotFound("lacune introuvable")
+        raise NotFound("gap not found")
     return g
 
 
@@ -54,7 +55,7 @@ def _reference_status_from(rows: list[tuple[str, str]]) -> dict[str, Any]:
     ok = len(juris) >= MIN_JURISDICTIONS
     return {"status": "sufficient" if ok else "insufficient_sources", "jurisdictions": juris, "count": len(juris),
             "accepted": sum(1 for s, _j in rows if s == "accepted"),
-            "message": None if ok else f"sources internationales insuffisantes : {len(juris)} trouvée(s) (minimum {MIN_JURISDICTIONS} juridictions)"}
+            "message": None if ok else f"insufficient international sources: {len(juris)} found (minimum {MIN_JURISDICTIONS} jurisdictions)"}
 
 
 def reference_statuses(session: Session, gap_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -94,17 +95,36 @@ def list_gaps(session: Session, workspace_id: str, role: str, *, exercise: str |
     return rows
 
 
+def display_description(g: Gap) -> str:
+    """Description telle que LUE (interface, rapports, prompts) : la phrase historique « Non trouvé dans le corpus » d'une lacune créée avant
+    D2 y est remplacée par la formulation « version antérieure, non calibrée ». La donnée stockée n'est jamais modifiée."""
+    return legacy_safe_description(g.description, g.edited_fields)
+
+
+def display_evidence(e: GapEvidence) -> Any:
+    """Copie DÉTACHÉE d'une pièce, lue avec les mêmes garde-fous (jamais l'objet ORM : une écriture silencieuse sur l'historique est exclue).
+    Une pièce de recherche négative SANS `neg_version` (moteur historique, non calibré) est lue comme contexte, jamais comme soutien."""
+    legacy_neg = e.kind == "negative_search" and "neg_version" not in (e.ref or {})
+    return SimpleNamespace(id=e.id, kind=e.kind, ref=e.ref, is_agent=e.is_agent,
+                           role="context" if legacy_neg and e.role == "supports" else e.role,
+                           excerpt=neutralize_legacy_statement(e.excerpt) if legacy_neg else e.excerpt)
+
+
 def gap_detail_parts(session: Session, g: Gap) -> dict[str, Any]:
-    ev = list(session.scalars(select(GapEvidence).where(GapEvidence.gap_id == g.id).order_by(GapEvidence.created_at, GapEvidence.id)))
+    rows = list(session.scalars(select(GapEvidence).where(GapEvidence.gap_id == g.id).order_by(GapEvidence.created_at, GapEvidence.id)))
+    ev = [display_evidence(e) for e in rows]
     neg_ids = [e.ref.get("negative_search_id") for e in ev if e.kind == "negative_search" and e.ref.get("negative_search_id")]
     negs = []
     for n in session.scalars(select(NegativeSearch).where(NegativeSearch.id.in_(neg_ids))) if neg_ids else []:
         nr = NegativeResult(n.action_code, n.queries, n.languages, n.kb_ids, n.corpus_documents, n.corpus_coverage,
-                            n.coverage_missing, n.top_hits, n.verdict)
+                            n.coverage_missing, n.top_hits, n.verdict, neg_version=n.neg_version, measures=n.measures or {})
+        # `verdict` = valeur enregistrée, JAMAIS modifiée ; `effective_verdict` = lecture prudente (ligne historique → non concluante)
         negs.append({"id": n.id, "action_code": n.action_code, "kb_ids": n.kb_ids, "queries": n.queries, "languages": n.languages,
                      "corpus_documents": n.corpus_documents, "corpus_coverage": n.corpus_coverage,
-                     "coverage_missing": n.coverage_missing, "top_hits": n.top_hits, "verdict": n.verdict, "run_at": n.run_at,
-                     "statement": nr.statement()})
+                     "coverage_missing": n.coverage_missing, "top_hits": n.top_hits, "verdict": n.verdict,
+                     "effective_verdict": nr.effective_verdict, "legacy": nr.legacy, "neg_version": n.neg_version,
+                     "reasons": nr.reasons, "measures": n.measures, "run_at": n.run_at,
+                     "statement": nr.statement("fr"), "statement_en": nr.statement("en")})
     refs = []
     for r, lib in session.execute(select(GapReference, InternationalReference)
                                   .join(InternationalReference, InternationalReference.id == GapReference.reference_id)
@@ -126,15 +146,15 @@ def review(session: Session, workspace_id: str, gap_id: str, principal: Any, bod
     g = get_gap(session, workspace_id, gap_id)
     comment = (body.comment or "").strip() or None
     if body.action in REASON_REQUIRED and not comment:
-        raise Unprocessable("un motif est obligatoire pour contester ou rejeter", code="gap.review.reason_required")
+        raise Unprocessable("a reason is required to dispute or reject", code="gap.review.reason_required")
     if body.action == "comment":
         if not comment:
-            raise Unprocessable("commentaire vide", code="gap.review.reason_required")
+            raise Unprocessable("empty comment", code="gap.review.reason_required")
         to = g.validation_status
     else:
         allowed, to = TRANSITIONS[body.action]
         if g.validation_status not in allowed:
-            raise Conflict(f"transition interdite : {g.validation_status} -> {to}", code="gap.review.invalid_transition")
+            raise Conflict(f"transition not allowed: {g.validation_status} -> {to}", code="gap.review.invalid_transition")
     row = GapReview(gap_id=g.id, reviewer=actor_of(principal), action=body.action, from_status=g.validation_status,
                     to_status=to, reality_label=body.reality_label, blind=body.blind, comment=comment)
     session.add(row)
@@ -151,7 +171,7 @@ def patch_gap(session: Session, workspace_id: str, gap_id: str, principal: Any, 
         return g
     reason = (body.reason or "").strip() or None
     if "severity" in diff and not reason:
-        raise Unprocessable("un motif est obligatoire pour modifier la gravité", code="gap.review.reason_required")
+        raise Unprocessable("a reason is required to change the severity", code="gap.review.reason_required")
     for k, d in diff.items():
         setattr(g, k, d["to"])
     g.edited_fields = sorted(set(g.edited_fields or []) | set(diff))
@@ -168,22 +188,22 @@ def create_reference(session: Session, workspace_id: str, data: InternationalRef
     if data.chunk_id:
         chunk = knowledge.get_chunk(session, data.chunk_id) if knowledge is not None else None
         if chunk is None:
-            raise Unprocessable("la référence doit pointer vers un chunk existant", code="reference.chunk_unresolved")
+            raise Unprocessable("the reference must point to an existing chunk", code="reference.chunk_unresolved")
         if chunk.get("kb_id") and hasattr(knowledge, "kb_overview"):
             kind = (knowledge.kb_overview(session, workspace_id, chunk["kb_id"]) or {}).get("kind")
             if kind is not None and kind != "global_practices":
-                raise Unprocessable("le chunk doit appartenir à une KB « global_practices »", code="reference.not_global_practices")
+                raise Unprocessable("the chunk must belong to a \"global_practices\" KB", code="reference.not_global_practices")
         dv = chunk.get("document_version_id") or data.document_version_id
         tag = tag or "documented"
         row = InternationalReference(workspace_id=workspace_id, document_version_id=dv, evidence_tag=tag,
                                      **data.model_dump(exclude={"document_version_id", "evidence_tag"}))
     elif data.url:
         if tag != "summary":
-            raise Unprocessable("une référence par URL doit être marquée evidence_tag=summary", code="reference.url_needs_summary_tag")
+            raise Unprocessable("a URL reference must be tagged evidence_tag=summary", code="reference.url_needs_summary_tag")
         row = InternationalReference(workspace_id=workspace_id, evidence_tag="summary",
                                      **data.model_dump(exclude={"evidence_tag"}))
     else:
-        raise Unprocessable("référence sans source : chunk d'une KB global_practices ou URL (summary) requis",
+        raise Unprocessable("reference without a source: a chunk from a global_practices KB or a URL (summary) is required",
                             code="reference.source_required")
     session.add(row)
     session.flush()
@@ -204,9 +224,9 @@ def link_reference(session: Session, workspace_id: str, gap_id: str, reference_i
     ref = session.scalar(select(InternationalReference).where(InternationalReference.id == reference_id,
                                                               InternationalReference.workspace_id == workspace_id))
     if ref is None:
-        raise NotFound("référence introuvable")
+        raise NotFound("reference not found")
     if session.scalar(select(GapReference.id).where(GapReference.gap_id == g.id, GapReference.reference_id == ref.id)):
-        raise Conflict("référence déjà associée", code="gap.reference.duplicate")
+        raise Conflict("reference already linked", code="gap.reference.duplicate")
     row = GapReference(gap_id=g.id, reference_id=ref.id, fit_note=fit_note, fit_score=fit_score)
     session.add(row)
     session.flush()
@@ -217,7 +237,7 @@ def patch_gap_reference(session: Session, workspace_id: str, ref_id: str, **chan
     row = session.scalar(select(GapReference).join(Gap, Gap.id == GapReference.gap_id)
                          .where(GapReference.id == ref_id, Gap.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("association introuvable")
+        raise NotFound("link not found")
     for k, v in changes.items():
         if v is not None:
             setattr(row, k, v)
@@ -258,7 +278,7 @@ def patch_improvement(session: Session, workspace_id: str, action_id: str, data:
     row = session.scalar(select(ImprovementAction).where(ImprovementAction.id == action_id,
                                                          ImprovementAction.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("action d'amélioration introuvable")
+        raise NotFound("improvement action not found")
     ch = data.model_dump(exclude_unset=True)
     if ch.get("owner_institution_id"):
         ws_service.get_institution(session, workspace_id, ch["owner_institution_id"])

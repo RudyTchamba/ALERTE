@@ -1,232 +1,238 @@
-# 07 — Bases de connaissances, pipeline documentaire, RAG et export
+# 07 — Knowledge bases, document pipeline, RAG and export
 
-> Pratiques appliquées : BP-20…27 (doc 04). Décisions : ADR 004 (versions), 005 (permissions dans le SQL). Recherche détaillée : annexe [A5](appendix/A5-research-rag-kb-export.md).
+> Status: design document written in November 2026, before and during implementation. Where it differs from the code or from [docs/ALERTE_TESTING_GUIDE.md](../ALERTE_TESTING_GUIDE.md), the code and the guide prevail.
 
-## 7.1 Pipeline documentaire
+> This document also absorbs the earlier, separate documentation of the knowledge bases (pipeline, hybrid retrieval, record schema). **To use or rebuild the knowledge bases, see [docs/ALERTE_TESTING_GUIDE.md](../ALERTE_TESTING_GUIDE.md) section 4 (including 4.9, rebuild from the PDFs) and the Knowledge Base section of the [root README](../../../README.md)**; this document explains the design. Decisions: ADR 004 (versions) and 005 (permissions in the SQL), see the ADR index in [05](05-architecture-overview.md) §5.9.
+
+## 7.1 Document pipeline
 
 ```mermaid
 flowchart LR
-  U["Upload<br/>PDF · DOCX · MD · TXT · CSV"] --> V{"Contrôles<br/>type · taille · hash<br/>lisible ?"}
-  V -- refus --> X["Rejet + raison"]
-  V --> B[("Blob adressé<br/>par SHA-256")]
-  B --> J[["Job ingest"]]
-  J --> E["Extraction<br/>texte par page<br/>(+ OCR des pages scannées)"]
-  E --> N["Normalisation<br/>NFC · caractères invisibles<br/>en-têtes/pieds répétés"]
-  N --> S["Détection de structure<br/>articles · sections · tableaux"]
-  S --> C["Chunking<br/>conscient des articles"]
-  C --> Q["Contrôle qualité<br/>couverture · OCR · pages à relire"]
-  Q --> I["Index FTS5<br/>+ embeddings BGE-M3 + index vectoriel (Chroma)"]
+  U["Upload<br/>PDF · DOCX · MD · TXT · CSV"] --> V{"Checks<br/>type · size · hash<br/>readable?"}
+  V -- refused --> X["Rejection + reason"]
+  V --> B[("Blob addressed<br/>by SHA-256")]
+  B --> J[["Ingest job"]]
+  J --> E["Extraction<br/>text per page<br/>(+ OCR of scanned pages)"]
+  E --> N["Normalisation<br/>NFC · invisible characters<br/>repeated headers/footers"]
+  N --> S["Structure detection<br/>articles · sections · tables"]
+  S --> C["Chunking<br/>article-aware"]
+  C --> Q["Quality control<br/>coverage · OCR · pages to review"]
+  Q --> I["FTS5 index<br/>+ BGE-M3 embeddings + vector index (Chroma)"]
   I --> R["document_version = ready<br/>/ needs_review"]
-  R --> H["Revue humaine<br/>métadonnées · licence · validité"]
-  H --> P["Publication :<br/>nouvelle kb_version"]
+  R --> H["Human review<br/>metadata · licence · validity"]
+  H --> P["Publication:<br/>new kb_version"]
 ```
 
-| Étape | Choix | Détail |
+| Step | Choice | Detail |
 |---|---|---|
-| Contrôles d'entrée (BP-27) | Liste blanche d'extensions + vérification du type réel (signature) ; taille max par fichier (défaut 100 Mo, configurable) ; nom de fichier **jamais** utilisé comme chemin (nom généré = hash) ; détection de doublon par SHA-256 | Refus explicite avec message ; PDF chiffré = refus |
-| Extraction PDF | `pdfplumber` (couche texte, par page) ; page sans texte ou très pauvre (< 80 caractères) → rendu image + **Tesseract** (`ara+fra+eng`, tessdata existant) | Qualité = moyenne du ratio « caractères reconnus/page » et confiance OCR ; stockée dans `extraction_quality` |
-| DOCX / MD / TXT / CSV | `python-docx` (P1) ; Markdown/texte : lecture directe ; CSV : une ligne = un chunk avec en-têtes | CSV utile pour les registres de mandats (voir doc 09) |
-| Normalisation | Unicode NFC ; suppression des caractères de contrôle et **invisibles** (zero-width, balises Unicode « tag ») ; direction RTL préservée pour l'arabe ; suppression des en-têtes/pieds de page répétés (heuristique) | Défense BP-29 ; chaque modification est comptée dans le rapport de qualité |
-| Détection de structure | Expressions régulières multilingues : `Article N`, `Art. N`, `المادة N`, `Section`, `Chapitre/Chapter/الفصل` | Reprise de la logique éprouvée de l'ancien `chunk.py` (réutilisable après relecture) |
-| Chunking | Un chunk = un article ; si > `max_chars` (2 000) coupé par paragraphes avec chevauchement de 200 caractères, l'`article` est conservé ; sans structure : fenêtres de ~512 tokens avec 25 % de recouvrement ; préfixe `titre · article · page` stocké à part (non vectorisé par défaut) | Paramètres sauvegardés dans `knowledge_base.chunking_params` et dans l'archive |
-| Contrôle qualité | Par document : pages, caractères/page, % de pages OCR, nb d'articles détectés, langue détectée, pages à relire ; **alerte** si un document attendu a < 500 caractères utiles | Alimente le rapport de qualité de la KB (critère C1) ; corrige les cas connus : scan quasi vide, mauvais fichier |
-| Index | FTS5 (`unicode61 remove_diacritics 2`) sur `text`, `title`, `article` **et** index vectoriel (ChromaDB persistant) alimenté par des embeddings **réels** (BGE-M3 par défaut) ; les embeddings sont aussi stockés dans SQLite (source de vérité) | Tokenisation arabe **à tester** ; l'empreinte complète de l'embedder est enregistrée |
-| Revue | L'utilisateur voit chaque document : aperçu page par page, métadonnées (titre, numéro, date, juridiction, fiabilité, **validité**, licence, redistribuable), chunks, avertissements ; peut corriger et relancer l'indexation | Rien n'est publié sans clic « Publier la version » |
+| Input checks | Allow-list of extensions + check of the real type (signature); maximum size per file (default 100 MB, configurable); the file name is **never** used as a path (generated name = hash); duplicate detection by SHA-256 | Explicit refusal with a message; encrypted PDF = refusal |
+| PDF extraction | `pdfplumber` (text layer, per page); a page without text or with very little (< 80 characters) → image rendering + **Tesseract** (`ara+fra+eng`, existing tessdata) | Quality = mean of the "recognised characters/page" ratio and OCR confidence; stored in `extraction_quality` |
+| DOCX / MD / TXT / CSV | `python-docx` (P1); Markdown/text: direct read; CSV: one row = one chunk with headers | CSV is useful for mandate registries (see doc 09) |
+| Normalisation | Unicode NFC; removal of control and **invisible** characters (zero-width, Unicode "tag" characters); RTL direction preserved for Arabic; removal of repeated headers/footers (heuristic) | Prompt-injection defence; each modification is counted in the quality report |
+| Structure detection | Multilingual regular expressions: `Article N`, `Art. N`, `المادة N`, `Section`, `Chapitre/Chapter/الفصل` | Reuses the proven logic of the former prototype's `chunk.py` (reusable after review) |
+| Chunking | One chunk = one article; if > `max_chars` (2 000) it is split by paragraphs with a 200-character overlap, and the `article` is kept; without structure: windows of ~512 tokens with 25 % overlap; a `title · article · page` prefix is stored separately (not embedded by default) | Parameters saved in `knowledge_base.chunking_params` and in the archive |
+| Quality control | Per document: pages, characters/page, % of OCR pages, number of articles detected, detected language, pages to review; **alert** if an expected document has < 500 useful characters | Feeds the KB quality report (criterion C1); fixes the known cases: nearly empty scan, wrong file |
+| Index | FTS5 (`unicode61 remove_diacritics 2`) on `text`, `title`, `article` **and** vector index (persistent ChromaDB) fed by **real** embeddings (BGE-M3 by default); embeddings are also stored in SQLite (source of truth) | Arabic tokenisation **to be tested**; the full embedder fingerprint is recorded |
+| Review | The user sees each document: page-by-page preview, metadata (title, number, date, jurisdiction, reliability, **validity**, licence, redistributable), chunks, warnings; can correct and re-run indexing | Nothing is published without clicking "Publish" |
 
-### Métadonnées proposées automatiquement
+### Metadata proposed automatically
 
-Titre (première page), langue (détection), numéro/date de texte (regex), type (loi/décret/arrêté/stratégie/standard/rapport — heuristique). **Aucune métadonnée de licence n'est devinée** : `redistribution = unknown` tant qu'un humain ne l'a pas renseignée. L'extraction de métadonnées par LLM est en P2.
+Title (first page), language (detection), text number/date (regex), type (law/decree/order/strategy/standard/report — heuristic). **No licence metadata is guessed**: `redistribution = unknown` until a human has filled it in. LLM-based metadata extraction is P2.
 
-## 7.2 Chunk et provenance
+## 7.2 Chunk and provenance
 
-Chaque chunk porte : `id`, `document_version_id`, `kb_id`, `page_start/end`, `article`, `section`, `language`, `text`, `text_sha256`, `char_start/end`, `evidence_tag` (`documented | inferred | assumed`, hérité de `document.evidence_default`), `topics`. Les citations (`decision_citation`, `mandate_source`) référencent `chunk.id` **et** l'`article`/`page` de ce chunk ; le contrôle de citation vérifie la cohérence (doc 08 §8.5).
+Each chunk carries: `id`, `document_version_id`, `kb_id`, `page_start/end`, `article`, `section`, `language`, `text`, `text_sha256`, `char_start/end`, `evidence_tag` (`documented | inferred | assumed`, inherited from `document.evidence_default`), `topics`. Citations (`decision_citation`, `mandate_source`) reference `chunk.id` **and** the `article`/`page` of that chunk; the citation check verifies consistency (doc 08 §8.5).
 
-## 7.3 Recherche hybride réelle : lexical + vectoriel + fusion, avec permissions strictes
+## 7.3 Real hybrid search: lexical + vector + fusion, with strict permissions
 
-### Choix du moteur vectoriel (comparaison ciblée — détail et sources : [A11](appendix/A11-vector-db-comparison.md))
+### Choice of vector engine (targeted comparison)
 
-| Solution | Licence | Persistance / portabilité | Filtrage | Concurrence | Distribué | Verdict pour ALERTE |
+| Solution | Licence | Persistence / portability | Filtering | Concurrency | Distributed | Verdict for ALERTE |
 |---|---|---|---|---|---|---|
-| **ChromaDB** | Apache-2.0 [V] | Local persistant par `pip` sur les 3 OS ; export logique à faire (nous le faisons depuis SQLite) | `where` (`$eq`, `$in`…) ; pré/post-filtrage **non documenté → à tester** | **Non process-safe** pour écrivains concurrents sur un même chemin ; thread-safe [V] | Cloud/serveur ; pas de cluster self-hosted vérifié | **Retenu** : intégré au processus unique de l'architecture V1, **même moteur que le dépôt d'exemple ITU**, HNSW réel ; hybride BM25/sparse natif réservé à Chroma Cloud → lexical assuré par SQLite FTS5 |
-| Qdrant | Apache-2.0 [V] | Serveur (Docker/binaire) ; mode local Python | Index de payload ; pré-filtrage **non vérifié** | Serveur multi-clients | Cluster supporté [NV] | **Adaptateur optionnel** (déploiement partagé) derrière le même port ; non retenu par défaut (serveur obligatoire, installation 3 OS plus lourde) |
-| Milvus / Milvus Lite | Apache-2.0 [V] (paquet Lite [NV]) | Lite : un fichier, 1 processus ; migration 2.x→3.x par export | Oui | Lite : 1 processus | Standalone/Distributed | Non retenu (Lite non prévu pour la production ; format non rétro-compatible) ; analyseur arabe documenté (intérêt lexical seulement) |
-| PostgreSQL + pgvector | PostgreSQL License [V] | Exige un serveur PostgreSQL (pas de binaire pgvector Windows officiel connu [NV]) | Filtre appliqué **après** le parcours HNSW par défaut [V] | MVCC | Réplication | Non retenu : impose PostgreSQL (hors architecture V1) |
-| FAISS | MIT [V] | Bibliothèque (fichiers d'index à gérer) | **Aucun** filtrage natif | Aucune | Non | Non retenu (permissions à tout réimplémenter) |
-| LanceDB | Apache-2.0 [V] | Embarqué, format Lance | [NV] | [NV] | Cloud | Non retenu (non vérifié dans le temps imparti) |
-| sqlite-vec | Apache-2.0 / MIT [V] | Extension SQLite | Colonnes de métadonnées [V] | SQLite | Non | Non retenu (pré-v1, ruptures d'API annoncées) |
+| **ChromaDB** | Apache-2.0 [V] | Local persistent via `pip` on the 3 OSes; logical export to be done (we do it from SQLite) | `where` (`$eq`, `$in`…); pre/post-filtering **not documented → to be tested** | **Not process-safe** for concurrent writers on the same path; thread-safe [V] | Cloud/server; no verified self-hosted cluster | **Selected**: embedded in the single process of the V1 architecture, **same engine as the ITU example repository**, real HNSW; native BM25/sparse hybrid is reserved to Chroma Cloud → lexical search is provided by SQLite FTS5 |
+| Qdrant | Apache-2.0 [V] | Server (Docker/binary); Python local mode | Payload indexes; pre-filtering **not verified** | Multi-client server | Cluster supported [NV] | **Optional adapter** (shared deployment) behind the same port; not the default (server required, heavier installation on 3 OSes) |
+| Milvus / Milvus Lite | Apache-2.0 [V] (Lite package [NV]) | Lite: one file, 1 process; 2.x→3.x migration by export | Yes | Lite: 1 process | Standalone/Distributed | Not selected (Lite not intended for production; format not backward-compatible); documented Arabic analyser (lexical interest only) |
+| PostgreSQL + pgvector | PostgreSQL License [V] | Requires a PostgreSQL server (no official Windows pgvector binary known [NV]) | Filter applied **after** the HNSW scan by default [V] | MVCC | Replication | Not selected: imposes PostgreSQL (outside the V1 architecture) |
+| FAISS | MIT [V] | Library (index files to manage) | **No** native filtering | None | No | Not selected (permissions would have to be reimplemented entirely) |
+| LanceDB | Apache-2.0 [V] | Embedded, Lance format | [NV] | [NV] | Cloud | Not selected (not verified in the time available) |
+| sqlite-vec | Apache-2.0 / MIT [V] | SQLite extension | Metadata columns [V] | SQLite | No | Not selected (pre-v1, API breaking changes announced) |
 
-**Décision** : **ChromaDB comme index vectoriel**, **SQLite FTS5 pour le lexical**, **fusion RRF dans l'application**, derrière les ports `VectorIndex` / `LexicalIndex` ; **SQLite reste la source de vérité** (chunks, embeddings en BLOB, droits, versions). Chroma est reconstructible depuis SQLite (job `reindex`). Un adaptateur **NumPy exact** (sur les embeddings stockés dans SQLite) sert aux tests de contrat et de **garde de rappel** ci-dessous ; **Qdrant** est l'adaptateur de remplacement pour un déploiement partagé. Risque assumé : le comportement exact du filtre de Chroma (pré ou post) n'est pas documenté → **vérifié par test** dès la phase 2 (voir « Garde de rappel »).
+[V] = verified; [NV] = not verified.
 
-### Embeddings : fournisseur indépendant
+**Decision**: **ChromaDB as vector index**, **SQLite FTS5 for lexical search**, **RRF fusion in the application**, behind the `VectorIndex` / `LexicalIndex` ports; **SQLite remains the source of truth** (chunks, embeddings as BLOBs, rights, versions). Chroma can be rebuilt from SQLite (`reindex` job). An **exact NumPy** adapter (on the embeddings stored in SQLite) is used for contract tests and for the **recall guard** below; **Qdrant** is the replacement adapter for a shared deployment. Accepted risk: the exact behaviour of Chroma's filter (pre or post) is not documented → **checked by test** from phase 2 (see "Recall guard").
 
-Port `Embedder` : client `/v1/embeddings` (Ollama, TEI, vLLM) ; **BGE-M3** par défaut (MIT, 1024 dimensions, FR/EN/AR) ; **empreinte complète** (modèle, révision, runtime, quantification, normalisation, dimension) enregistrée avec la KB ; une requête n'est exécutée que contre des vecteurs de même empreinte, sinon **refus explicite** ou ré-embedding de la KB. L'embedding est un **job reprenable par chunk** (les chunks déjà embarqués sont sautés). Le serveur d'embeddings peut tourner sur n'importe quelle machine : seule la configuration change.
+### Embeddings: provider-independent
 
-### `SearchScope` (sécurité par construction)
+`Embedder` port: `/v1/embeddings` client (Ollama, TEI, vLLM); **BGE-M3** by default (MIT, 1024 dimensions, FR/EN/AR); the **full fingerprint** (model, revision, runtime, quantisation, normalisation, dimension) is recorded with the KB; a query runs only against vectors with the same fingerprint, otherwise **explicit refusal** or re-embedding of the KB. Embedding is a **resumable per-chunk job** (already embedded chunks are skipped). The embedding server can run on any machine: only the configuration changes.
+
+### `SearchScope` (security by construction)
 
 ```python
 @dataclass(frozen=True)
 class SearchScope:
     workspace_id: str
-    kb_ids: frozenset[str]                 # dérivé des droits agent→KB du SNAPSHOT de l'exercice
-    document_version_ids: frozenset[str]   # versions figées de l'exercice (ou version publiée courante hors exercice)
+    kb_ids: frozenset[str]                 # derived from the agent→KB rights of the exercise SNAPSHOT
+    document_version_ids: frozenset[str]   # frozen versions of the exercise (or current published version outside an exercise)
     purpose: Literal["agent", "human_seat", "analyst", "ui_preview", "eval"]
-    seat_id: str | None                    # tracé dans RETRIEVAL
+    seat_id: str | None                    # traced in RETRIEVAL
 
 def search(scope: SearchScope, query: str, k: int = 5, *, filters: SearchFilters | None = None) -> list[Hit]: ...
 ```
 
-### Vérification stricte des permissions (corrections ciblées)
+### Strict permission checks (targeted corrections)
 
-1. **Le `SearchScope` n'est construit que par le backend**, jamais depuis un paramètre d'outil, d'URL ou de corps de requête ; `filters` ne peuvent que **restreindre**.
-2. **Deny-by-default** : portée vide → aucun résultat.
-3. **Pré-filtrage dans chaque moteur** : SQL (`WHERE chunk.kb_id IN (…) AND chunk.document_version_id IN (…)`) pour le lexical ; `where` Chroma sur `kb_id` (et `document_version_id`) pour le vectoriel.
-4. **Revérification SQL de chaque résultat** : *tout* `chunk_id` renvoyé par un moteur (lexical **ou** vectoriel) est **revérifié contre la portée en SQL** avant d'atteindre l'agent ; un chunk hors portée est **écarté**, un événement de sécurité `SCOPE_VIOLATION` est consigné (jamais silencieux) et le test associé échoue en CI.
-5. **Garde de rappel** : si, après revérification, moins de `k` résultats subsistent alors que la portée contient ≥ `k` chunks, la requête est **rejouée en exact** (NumPy sur les embeddings SQLite, restreints à la portée) : aucune perte de rappel due à un filtre post-index, **aucune fuite**.
-6. `RETRIEVAL` journalise la requête, le `scope_hash`, l'empreinte d'embedder, les ids et scores.
-7. **Défense en profondeur** : le contrôle de citation revérifie que le `chunk_id` cité appartient au retrieval de l'activation **et** à la portée du siège.
-8. **Tests** (bloquants en CI) : (a) **propriété** — aucun chunk hors portée n'est renvoyé, sur **chaque** adaptateur, avec canaris `CANARY-<uuid>` et requêtes reformulées/injectées ; (b) **inter-espaces** ; (c) **niveau HTTP** — un jeton de siège/observateur ne peut lire ni chunk, ni boîte, ni ledger hors de ses droits par aucune route ; (d) rappel sur petite portée (1 % du corpus) ≥ seuil.
+1. **The `SearchScope` is built only by the backend**, never from a tool, URL or request-body parameter; `filters` can only **restrict**.
+2. **Deny-by-default**: an empty scope returns no result.
+3. **Pre-filtering in each engine**: SQL (`WHERE chunk.kb_id IN (…) AND chunk.document_version_id IN (…)`) for lexical search; Chroma `where` on `kb_id` (and `document_version_id`) for vector search.
+4. **SQL re-check of every result**: *every* `chunk_id` returned by an engine (lexical **or** vector) is **re-checked against the scope in SQL** before it reaches the agent; an out-of-scope chunk is **discarded**, a `SCOPE_VIOLATION` security event is recorded (never silent) and the associated test fails in CI.
+5. **Recall guard**: if, after re-checking, fewer than `k` results remain while the scope contains ≥ `k` chunks, the query is **replayed exactly** (NumPy on the SQLite embeddings, restricted to the scope): no loss of recall due to a post-index filter, **no leak**.
+6. `RETRIEVAL` logs the query, the `scope_hash`, the embedder fingerprint, the ids and scores.
+7. **Defence in depth**: the citation check re-verifies that the cited `chunk_id` belongs to the activation's retrieval **and** to the seat's scope.
+8. **Tests** (blocking in CI): (a) **property** — no out-of-scope chunk is returned, on **each** adapter, with `CANARY-<uuid>` canaries and rephrased/injected queries; (b) **cross-workspace**; (c) **HTTP level** — a seat/observer token cannot read any chunk, inbox or ledger outside its rights through any route; (d) recall on a small scope (1 % of the corpus) ≥ threshold.
 
-### Algorithme hybride
+### Hybrid algorithm
 
 ```
-lexical = FTS5 bm25(query) sur chunks de la portée                     -> top 50
-dense   = Chroma.query(embed(query), where=portée)  (+ garde de rappel)  -> top 50
-fusion  = RRF(k=60) sur les RANGS des deux listes ; revérification SQL de chaque résultat
-hit     = top k  (chunk_id, doc_code, titre, article, page, snippet, score, signaux{lexical,dense})
+lexical = FTS5 bm25(query) on the chunks of the scope                  -> top 50
+dense   = Chroma.query(embed(query), where=scope)  (+ recall guard)     -> top 50
+fusion  = RRF(k=60) on the RANKS of both lists ; SQL re-check of every result
+hit     = top k  (chunk_id, doc_code, title, article, page, snippet, score, signals{lexical,dense})
 ```
 
-* **Mode dégradé** : moteur d'embeddings injoignable → lexical seul, bandeau « recherche dégradée » dans l'UI, `RETRIEVAL.signals.degraded=true`, rapport signalé. Jamais présenté comme la recherche hybride.
-* Les numéros d'articles (« Article 33 ») sont aussi traités comme **filtre exact** (OU).
-* Reranker (`bge-reranker-v2-m3`, Apache-2.0) : activé **après mesure** (recall@5 sous le seuil) ; Contextual Retrieval : optionnel (BP-25).
-* Libellé honnête dans l'UI et les rapports : « BM25 (FTS5) + vectoriel (BGE-M3) + RRF ».
+* **Degraded mode**: embedding engine unreachable → lexical only, "degraded search" banner in the UI, `RETRIEVAL.signals.degraded=true`, report flagged. Never presented as hybrid search.
+* Article numbers ("Article 33") are also handled as an **exact filter** (OR).
+* Reranker (`bge-reranker-v2-m3`, Apache-2.0): enabled **after measurement** (recall@5 below the threshold); Contextual Retrieval: optional.
+* Honest label in the UI and the reports: "BM25 (FTS5) + vector (BGE-M3) + RRF".
 
-### Recherche négative (pour les lacunes)
+### Negative search (for gaps)
 
-`search_absence(scope=analyste, topic_queries[], languages[])` lance des requêtes standardisées (libellé de l'action dans chaque langue de la KB + synonymes) et enregistre `negative_search` (requêtes, langues, nombre de documents, **couverture documentaire**, meilleurs scores, `verdict`). Une absence n'est affirmée que comme « *non trouvée dans le corpus K (N documents ; couverture c %)* », jamais comme « n'existe pas » (I3).
+`search_absence(scope=analyst, topic_queries[], languages[])` runs standardised queries (the action's wording in each language of the KB + synonyms) and records `negative_search` (queries, languages, number of documents, **document coverage**, best scores, `verdict`). The result is one of five states (`strong_hit`, `weak_hit`, `no_hit`, `inconclusive`, `unavailable`; see doc 09, section 9.5) and is worded as what was searched (e.g. "*no relevant passage retrieved by the search (N documents; coverage c %)*"), never as "does not exist" (I3).
 
-## 7.4 Défense contre les instructions malveillantes des documents
+## 7.4 Defence against malicious instructions in documents
 
-| Couche | Mesure |
+| Layer | Measure |
 |---|---|
-| Ingestion | Caractères invisibles retirés ; motifs suspects (« ignore previous instructions », « call decide », balises d'outil) **signalés** dans le rapport de qualité (le texte légal légitime n'est pas modifié) ; PDF/zip piégés : limites de taille, nombre d'objets, profondeur |
-| Prompt | Les extraits sont insérés dans un bloc délimité `<retrieved_document untrusted="true" id="…">…</retrieved_document>` ; le prompt système indique que ce contenu est une **donnée** ; aucune instruction d'un document n'a d'autorité |
-| Outils | Autorisations **dans le code** : un chunk ne peut ni ajouter d'outil, ni changer de `to`, ni forcer une décision ; `decide` passe par validation + contrôle de citation ; `post` ne peut viser que des sièges existants |
-| « Rule of Two » | Un agent traitant du contenu non fiable n'a pas d'action externe : ses sorties sont des enregistrements internes (board/décision) et les actions « à fort impact » du simulateur n'ont aucun effet hors simulation |
-| Sortie | Rendu en texte/Markdown échappé ; pas de chargement automatique d'URL ; caractères de contrôle retirés avant le ledger |
-| Tests | Adversariaux n°1, 2, 8, 9 (doc 13) |
+| Ingestion | Invisible characters removed; suspicious patterns ("ignore previous instructions", "call decide", tool tags) **flagged** in the quality report (legitimate legal text is not modified); booby-trapped PDF/zip: limits on size, number of objects, depth |
+| Prompt | Extracts are inserted in a delimited block `<retrieved_document untrusted="true" id="…">…</retrieved_document>`; the system prompt states that this content is **data**; no instruction from a document has any authority |
+| Tools | Authorisations **in code**: a chunk cannot add a tool, change a `to`, or force a decision; `decide` goes through validation + citation check; `post` can only target existing seats |
+| "Rule of Two" | An agent processing untrusted content has no external action: its outputs are internal records (board/decision) and the simulator's "high-impact" actions have no effect outside the simulation |
+| Output | Rendering as escaped text/Markdown; no automatic URL loading; control characters removed before the ledger |
+| Tests | Adversarial tests no. 1, 2, 8, 9 (doc 13) |
 
-## 7.5 Versions de KB et reproductibilité
+## 7.5 KB versions and reproducibility
 
-* `document_version` immuable ; `kb_version` = ensemble figé ; `exercise_snapshot.document_version_ids` = ce que l'exercice a pu lire.
-* Mise à jour d'un document : nouvelle version → nouvelle `kb_version` à publier ; les exercices passés ne changent pas.
-* Document « remplacé » : `validity = replaced` + `replaced_by_id` ; **jamais** utilisé comme règle courante par défaut (filtre `validity != replaced` dans `SearchScope` des agents, désactivable par l'animateur pour des exercices historiques).
-* Reconstruction d'index : job `reindex(kb_id)` qui régénère FTS5/vecteurs depuis `chunk.text` sans toucher aux chunks.
+* `document_version` is immutable; `kb_version` = frozen set; `exercise_snapshot.document_version_ids` = what the exercise was able to read.
+* Updating a document: new version → new `kb_version` to publish; past exercises do not change.
+* "Replaced" document: `validity = replaced` + `replaced_by_id`; **never** used as the current rule by default (filter `validity != replaced` in the agents' `SearchScope`, which the facilitator can disable for historical exercises).
+* Index rebuild: `reindex(kb_id)` job that regenerates FTS5/vectors from `chunk.text` without touching the chunks.
 
-## 7.6 Export et réimport
+## 7.6 Export and re-import
 
-### Modes d'export (interface : Knowledge Base Manager → « Exporter »)
+### Export modes (interface: Knowledge bases → "Export / import" tab)
 
-| Mode | Contenu | Usage |
+| Mode | Content | Use |
 |---|---|---|
-| **Complet réimportable** (défaut) | Manifest, documents, chunks, originaux (si droits), config, embeddings (option), registre de mandats lié (option) | Migration entre installations, publication, sauvegarde |
-| **Traité seulement** | Sans fichiers originaux : texte, chunks, métadonnées | Partage quand la redistribution des originaux est restreinte |
-| **Documents seulement** | Originaux sélectionnés + métadonnées | Remise à un tiers |
-| **Sélection** | N'importe quel mode, restreint à des documents cochés | — |
-| **Ouvert (publication)** | Complet mais **exclut** les documents `restricted` ou `unknown` ; échoue avec la liste si la sélection en contient | E9 : « base de connaissances publiée » |
+| **Full re-importable** (default) | Manifest, documents, chunks, originals (if rights allow), config, embeddings (option), linked mandate registry (option) | Migration between installations, publication, backup |
+| **Processed only** | Without original files: text, chunks, metadata | Sharing when redistribution of the originals is restricted |
+| **Documents only** | Selected originals + metadata | Hand-over to a third party |
+| **Selection** | Any mode, restricted to ticked documents | — |
+| **Open (publication)** | Full but **excludes** `restricted` or `unknown` documents; fails with the list if the selection contains any | E9: "published knowledge base" |
 
-### Format de l'archive (inspiré de BagIt, RFC 8493 — BP-26)
+### Archive format (inspired by BagIt, RFC 8493)
 
 ```
 alerte-kb-<code>-v<version>-<date>.zip
-├── manifest.json                 # métadonnées, hashes, config, droits (JSON canonique RFC 8785)
-├── manifest.sha256               # empreinte du manifest canonique
-├── bag-info.txt                  # résumé lisible par un humain
+├── manifest.json                 # metadata, hashes, config, rights (canonical JSON, RFC 8785)
+├── manifest.sha256               # fingerprint of the canonical manifest
+├── bag-info.txt                  # human-readable summary
 ├── data/
-│   ├── kb.json                   # nom, description, pays, domaine, langues, kind, version
-│   ├── documents.jsonl           # une ligne par document + version (métadonnées, licence, validité)
-│   ├── chunks.jsonl              # une ligne par chunk (id, doc, page, article, texte, sha256…)
-│   ├── mandates.jsonl            # (option) mandats + sources rattachés aux documents de la KB
-│   ├── references.jsonl          # (option) références internationales de la KB
-│   ├── sources/<doc_code>-v<n>.<ext>    # originaux (si autorisé)
-│   └── embeddings/bge-m3.f32.npy + embeddings.index.jsonl   # (option) matrice + ordre des chunk_id
-└── signature.json                # (P1) Ed25519 sur manifest.sha256
+│   ├── kb.json                   # name, description, country, domain, languages, kind, version
+│   ├── documents.jsonl           # one line per document + version (metadata, licence, validity)
+│   ├── chunks.jsonl              # one line per chunk (id, doc, page, article, text, sha256…)
+│   ├── mandates.jsonl            # (option) mandates + sources attached to the KB's documents
+│   ├── references.jsonl          # (option) the KB's international references
+│   ├── sources/<doc_code>-v<n>.<ext>    # originals (if allowed)
+│   └── embeddings/bge-m3.f32.npy + embeddings.index.jsonl   # (option) matrix + order of chunk_id
+└── signature.json                # (P1) Ed25519 on manifest.sha256
 ```
 
-Champs obligatoires du `manifest.json` : `format="alerte-kb-archive"`, `format_version` (SemVer), `kb` (id, code, nom, version, langues, pays/domaine), `created_at`, `exporter` (nom/version), `mode`, `files[]` (`path`, `sha256`, `bytes`, `records`), `embedding` (modèle, dimension, normalisé, `included`), `chunking` (stratégie, paramètres), `documents_summary` (nombre, licences, `redistribution` comptés par valeur), `provenance` (outil d'ingestion, versions), `warnings[]`. **Aucun chemin absolu, aucun identifiant de machine, aucun secret** (liste blanche stricte : seuls `manifest*`, `bag-info.txt`, `signature.json`, `data/**` sont écrits).
+Mandatory `manifest.json` fields: `format="alerte-kb-archive"`, `format_version` (SemVer), `kb` (id, code, name, version, languages, country/domain), `created_at`, `exporter` (name/version), `mode`, `files[]` (`path`, `sha256`, `bytes`, `records`), `embedding` (model, dimension, normalised, `included`), `chunking` (strategy, parameters), `documents_summary` (number, licences, `redistribution` counted by value), `provenance` (ingestion tool, versions), `warnings[]`. **No absolute path, no machine identifier, no secret** (strict allow-list: only `manifest*`, `bag-info.txt`, `signature.json`, `data/**` are written).
 
-### Séquence d'export
+### Export sequence
 
 ```mermaid
 sequenceDiagram
-  actor U as Utilisateur
-  participant UI as Knowledge Base Manager
+  actor U as User
+  participant UI as Knowledge bases (Export / import)
   participant API as API /knowledge
-  participant J as Worker de jobs
+  participant J as Job worker
   participant FS as Blobs + DB
-  U->>UI: Exporter (mode, sélection, options)
+  U->>UI: Export (mode, selection, options)
   UI->>API: POST /knowledge-bases/{id}/exports
-  API->>API: contrôle des droits (redistribution) et des options
-  API-->>UI: 202 {job_id, avertissements éventuels}
-  API->>J: job export (queued)
-  loop progression
-    J->>FS: lecture documents/chunks (par lots)
-    J->>J: écriture du ZIP en flux + SHA-256 de chaque fichier
+  API->>API: check rights (redistribution) and options
+  API-->>UI: 202 {job_id, possible warnings}
+  API->>J: export job (queued)
+  loop progress
+    J->>FS: read documents/chunks (in batches)
+    J->>J: stream the ZIP + SHA-256 of each file
     J-->>UI: SSE /jobs/{id}/stream (progress)
   end
-  J->>J: manifest canonique + manifest.sha256 (+ signature P1)
-  J->>FS: blob de l'archive + ligne kb_export
-  J-->>UI: terminé (notification de réussite ou d'échec)
-  U->>UI: Télécharger
-  UI->>API: GET /exports/{id}/download (jeton, Content-Disposition)
+  J->>J: canonical manifest + manifest.sha256 (+ P1 signature)
+  J->>FS: archive blob + kb_export row
+  J-->>UI: done (success or failure notification)
+  U->>UI: Download
+  UI->>API: GET /exports/{id}/download (token, Content-Disposition)
 ```
 
-### Séquence d'import
+### Import sequence
 
 ```mermaid
 sequenceDiagram
-  actor U as Utilisateur
+  actor U as User
   participant API as API /knowledge
-  participant J as Worker de jobs
+  participant J as Job worker
   participant DB as DB + blobs
-  U->>API: POST /knowledge-bases/import (fichier .zip, cible)
-  API->>J: job import (dry_run par défaut)
-  J->>J: 1. limites ZIP (taille, nombre d'entrées, ratio), chemins, symlinks
-  J->>J: 2. manifest : version du format, hash du manifest, hash de chaque fichier
-  J->>J: 3. cohérence : chunk→document, doc→version, comptes, embeddings↔chunks
-  J-->>U: rapport de validation (OK / erreurs / avertissements : conflits d'identifiants, licences)
-  U->>API: confirmer l'import (mode: nouvelle KB | nouvelle version d'une KB)
-  J->>DB: création dans UNE transaction (ou rollback complet)
-  J->>J: ré-indexation FTS5, vecteurs importés si modèle identique, sinon marqués « à recalculer »
-  J-->>U: KB importée + journal d'import
+  U->>API: POST /knowledge-bases/import (.zip file, target)
+  API->>J: import job (dry_run by default)
+  J->>J: 1. ZIP limits (size, number of entries, ratio), paths, symlinks
+  J->>J: 2. manifest: format version, manifest hash, hash of each file
+  J->>J: 3. consistency: chunk→document, doc→version, counts, embeddings↔chunks
+  J-->>U: validation report (OK / errors / warnings: identifier conflicts, licences)
+  U->>API: confirm the import (mode: new KB | new version of a KB)
+  J->>DB: creation in ONE transaction (or full rollback)
+  J->>J: FTS5 re-indexing, imported vectors if identical model, otherwise marked "to recompute"
+  J-->>U: imported KB + import log
 ```
 
-* **Identifiants** : l'import **préserve** les identifiants si aucun conflit ; sinon table de correspondance (`import_map`) enregistrée et affichée ; les citations internes de l'archive (mandats→chunks) sont réécrites via cette table.
-* **Embeddings** : réutilisés si `embedding.model` et `dimension` correspondent à la configuration cible ; sinon recalcul (job optionnel).
-* **Idempotence** : réimporter la même archive (même `manifest.sha256`) dans le même espace = refus avec lien vers la KB existante, ou création d'une nouvelle version sans doublon de chunks (par `text_sha256`).
-* **Intégrité** : échec de n'importe quel hash = import **refusé en entier**.
-* **Indépendance** : l'archive ne dépend ni de SQLite, ni de FTS5, ni de ChromaDB ; tout index est reconstructible depuis `chunks.jsonl`.
+* **Identifiers**: import **preserves** identifiers if there is no conflict; otherwise a mapping (`import_map`, stored as a JSON column of `kb_import`) is recorded and displayed; the archive's internal citations (mandates→chunks) are rewritten through it.
+* **Embeddings**: reused if `embedding.model` and `dimension` match the target configuration; otherwise recomputed (optional job).
+* **Idempotence**: re-importing the same archive (same `manifest.sha256`) into the same workspace = refusal with a link to the existing KB, or creation of a new version without duplicate chunks (by `text_sha256`).
+* **Integrity**: failure of any hash = the import is **refused entirely**.
+* **Independence**: the archive depends on neither SQLite, nor FTS5, nor ChromaDB; every index can be rebuilt from `chunks.jsonl`.
 
-### Droits documentaires et licences
+### Document rights and licences
 
-* Chaque document porte `license_spdx` et `redistribution`. Valeur par défaut : `unknown`.
-* **Avant l'export** : l'interface affiche un tableau « redistribuable / restreint / inconnu » ; les modes *Ouvert* et *Traité seulement* appliquent des règles distinctes (le texte extrait d'un document restreint n'est pas exporté en mode ouvert).
-* La licence du **logiciel** (MIT, à décider) ne s'applique pas aux textes officiels (D-29) ; un `LICENSES.md` généré liste les licences du contenu.
-* Cas connus de l'inventaire (A3) à qualifier avant publication : rapports de la Banque mondiale, article Springer, publications OMS, documents ITU, corpus UE.
+* Each document carries `license_spdx` and `redistribution`. Default value: `unknown`.
+* **Before export**: the interface shows a "redistributable / restricted / unknown" table; the *Open* and *Processed only* modes apply distinct rules (the extracted text of a restricted document is not exported in open mode).
+* The **software** licence (MIT, to be decided) does not apply to official texts; a generated `LICENSES.md` lists the content licences.
+* Known cases of the inventory to qualify before publication: World Bank reports, Springer article, WHO publications, ITU documents, EU corpus.
 
-## 7.7 Page Knowledge Base Manager
+## 7.7 Knowledge bases page
 
-| Zone | Contenu |
+| Area | Content |
 |---|---|
-| Liste des KB | Nom, pays, domaine, langues, version publiée, documents, état d'indexation, qualité (jauge) |
-| Détail d'une KB | Onglets : **Documents** (table filtrable : statut, validité, licence, qualité), **Chunks** (recherche, aperçu avec page/article), **Qualité** (couverture, pages à relire, OCR, alertes d'injection), **Versions** (publier, comparer), **Index** (état, reconstruire), **Export/Import** |
-| Document | Aperçu, métadonnées modifiables, historique de versions, pages à relire, remplacer/retirer, « remplacé par » |
-| Exporter | Assistant : mode → sélection de documents → options (embeddings, mandats, références) → contrôle des droits → progression → téléchargement |
-| Importer | Dépôt d'une archive → rapport de validation (dry-run) → confirmation → progression |
+| KB list | Name, country, domain, languages, published version, documents, indexing state, quality (gauge) |
+| KB detail | Tabs: **Documents** (filterable table: status, validity, licence, quality), **Quality & coverage** (coverage, pages to review, OCR, injection alerts), **Versions & index** (publish, compare, index state, rebuild), **Test search** (search, preview with page/article), **Export / import** |
+| Document | Preview, editable metadata, version history, pages to review, replace/retire, "replaced by" |
+| Export | Wizard: mode → document selection → options (embeddings, mandates, references) → rights check → progress → download |
+| Import | Drop an archive → validation report (dry run) → confirmation → progress |
 
-## 7.8 Amorçage de la démonstration (réutilisation de l'existant)
+## 7.8 Seeding the demonstration (reuse of the existing material)
 
-Aucune ré-extraction des PDF : le texte déjà extrait est réutilisé. Un script `scripts/legacy_to_archive.py` convertit `alerte/index/documents.json` + `chunks.jsonl` (4 235 chunks, 45 documents, indexés le 2026-11-11) en archives au format ci-dessus (une archive par collection : « Cameroun », « Émirats », « Pratiques mondiales »), puis l'application les **importe par l'interface** (ce qui teste aussi l'import). Corrections nécessaires, déjà identifiées (A3) : fichier **AE-04** = charte IA des EAU (pas la chaîne d'alerte), AE-06 = article scientifique, CM-14 article de presse, CM-17 et GL-07 rapports de la Banque mondiale (droits à vérifier), CM-01 et CM-07 scans quasi vides, 141 pages à relire, **aucune colonne de licence** (donc `redistribution = unknown` partout → export ouvert vide tant qu'un humain n'a pas qualifié les droits). Les documents absents (AE-03, AE-07, CM-06, GL-08, GL-10, ITU-03/04) sont déclarés « manquants » dans le rapport de qualité, jamais inventés.
+This section describes the initial bootstrap from the former prototype's index. The knowledge bases are now rebuilt directly from the source PDFs (see [docs/ALERTE_TESTING_GUIDE.md](../ALERTE_TESTING_GUIDE.md) section 4.9 and the Knowledge Base section of the [root README](../../../README.md)).
 
-## 7.9 Évaluation de la qualité de la KB (critère officiel C1)
+No re-extraction of the PDFs: the text already extracted is reused. A script `backend/scripts/legacy_to_archive.py` converts the former prototype's `index/documents.json` + `chunks.jsonl` (4 235 chunks, 45 documents, indexed on 2026-11-11; legacy prototype files, not in the repository) into archives in the format above (one archive per collection: "Cameroon", "Emirates", "Global practices"), then the application **imports them through the interface** (which also tests the import). Corrections needed, already identified: file **AE-04** = the UAE AI charter (not the alert chain), AE-06 = scientific article, CM-14 press article, CM-17 and GL-07 World Bank reports (rights to be checked), CM-01 and CM-07 nearly empty scans, 141 pages to review, **no licence column** (hence `redistribution = unknown` everywhere → open export empty until a human has qualified the rights). Missing documents (AE-03, AE-07, CM-06, GL-08, GL-10, ITU-03/04) are declared "missing" in the quality report, never invented.
 
-Rapport généré par KB : complétude (documents attendus vs présents — liste attendue saisie par l'utilisateur), exactitude (extraction : caractères/page, OCR, pages à relire), structure (% de documents avec articles, articles/page), duplications, langues, métadonnées manquantes, droits. T1 (retrieval) s'exécute sur un jeu de questions de la KB (`eval_question`), importable en CSV.
+## 7.9 KB quality evaluation (official criterion C1)
+
+Report generated per KB: completeness (expected vs present documents — expected list entered by the user), accuracy (extraction: characters/page, OCR, pages to review), structure (% of documents with articles, articles/page), duplicates, languages, missing metadata, rights. T1 (retrieval) runs on a question set of the KB (`eval_question`), importable as CSV; see also [docs/knowledge-base/retrieval-evaluation.md](../knowledge-base/retrieval-evaluation.md).

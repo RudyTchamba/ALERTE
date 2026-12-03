@@ -34,7 +34,7 @@ def seal_fixture(session: Session, workspace_id: str, scenario_code: str, expect
         EvalFixture.workspace_id == workspace_id, EvalFixture.scenario_code == scenario_code,
         EvalFixture.expected_gap_key == expected_gap_key))
     if exists:
-        raise Conflict("fixture déjà scellée pour ce scénario et cette empreinte (immuable)", code="fixture.sealed")
+        raise Conflict("fixture already sealed for this scenario and fingerprint (immutable)", code="fixture.sealed")
     at = utcnow()
     fx = EvalFixture(workspace_id=workspace_id, scenario_code=scenario_code, expected_gap_key=expected_gap_key,
                      label=label, description=description, sealed_at=at, created_by=created_by,

@@ -33,14 +33,14 @@ ORIGIN_PRIOR = "analyse antérieure"
 def get_report(session: Session, workspace_id: str, report_id: str) -> Report:
     r = session.scalar(select(Report).where(Report.id == report_id, Report.workspace_id == workspace_id))
     if r is None:
-        raise NotFound("rapport introuvable")
+        raise NotFound("report not found")
     return r
 
 
 def get_version(session: Session, workspace_id: str, version_id: str) -> ReportVersion:
     v = session.scalar(select(ReportVersion).where(ReportVersion.id == version_id, ReportVersion.workspace_id == workspace_id))
     if v is None:
-        raise NotFound("version de rapport introuvable")
+        raise NotFound("report version not found")
     return v
 
 
@@ -51,7 +51,7 @@ def list_versions(session: Session, report_id: str) -> list[ReportVersion]:
 def create_report(session: Session, workspace_id: str, kind: str, title: str, exercise_id: str | None, confidentiality: str,
                   by: str | None) -> Report:
     if kind not in ("generated", "imported"):
-        raise Unprocessable("kind doit valoir generated ou imported")
+        raise Unprocessable("kind must be generated or imported")
     r = Report(workspace_id=workspace_id, kind=kind, title=title, exercise_id=exercise_id, confidentiality=confidentiality,
                created_by=by)
     session.add(r)
@@ -122,10 +122,10 @@ def generate_version(ctx: Any, session: Session, workspace_id: str, exercise_id:
     if report_id:
         report = get_report(session, workspace_id, report_id)
         if report.kind != "generated" or report.exercise_id not in (None, exercise_id):
-            raise Conflict("ce rapport n'est pas un rapport généré pour cet exercice")
+            raise Conflict("this report is not a generated report for this exercise")
         report.exercise_id = exercise_id
     else:
-        report = create_report(session, workspace_id, "generated", title or f"Rapport de lacunes — exercice {exercise_id}",
+        report = create_report(session, workspace_id, "generated", title or f"Gap report — exercise {exercise_id}",
                                exercise_id, confidentiality, by)
     last = session.scalar(select(ReportVersion).where(ReportVersion.report_id == report.id).order_by(ReportVersion.version_no.desc()).limit(1))
     version_no = (last.version_no if last else 0) + 1
@@ -146,9 +146,9 @@ def generate_version(ctx: Any, session: Session, workspace_id: str, exercise_id:
 def update_draft(session: Session, workspace_id: str, version_id: str, content: dict[str, Any]) -> ReportVersion:
     v = get_version(session, workspace_id, version_id)
     if v.status == "published":
-        raise Conflict("version publiée : immuable ; générez une nouvelle version", code="report.immutable")
+        raise Conflict("published version: immutable; generate a new version", code="report.immutable")
     if content.get("schema") != asm.SCHEMA or not isinstance(content.get("cover"), dict):
-        raise Unprocessable("contenu invalide (schéma alerte.report/1 requis)")
+        raise Unprocessable("invalid content (schema alerte.report/1 required)")
     v.content, v.content_sha256 = asm.jsonable(content), canonical_sha256(asm.jsonable(content))
     session.flush()
     return v
@@ -157,7 +157,7 @@ def update_draft(session: Session, workspace_id: str, version_id: str, content: 
 def publish(session: Session, workspace_id: str, version_id: str) -> ReportVersion:
     v = get_version(session, workspace_id, version_id)
     if v.status == "published":
-        raise Conflict("version déjà publiée", code="report.immutable")
+        raise Conflict("version already published", code="report.immutable")
     v.status, v.published_at = "published", utcnow()
     session.flush()
     return v
@@ -180,7 +180,7 @@ def _render(fmt: str, content: dict[str, Any], content_sha: str) -> tuple[bytes,
 def render_artifact(ctx: Any, session: Session, v: ReportVersion, fmt: str) -> tuple[bytes, str, str, ReportArtifact]:
     """Rendu dérivé du JSON ; mis en cache par (version, format, hash du contenu). SHA-256 et taille enregistrés."""
     if fmt not in FORMATS:
-        raise NotFound(f"format inconnu : {fmt}")
+        raise NotFound(f"unknown format: {fmt}")
     media, ext = FORMATS[fmt]
     art = session.scalar(select(ReportArtifact).where(ReportArtifact.report_version_id == v.id, ReportArtifact.format == fmt))
     if art is not None and art.content_sha256 == v.content_sha256 and ctx.blobs.exists(art.blob_sha256):
@@ -207,7 +207,7 @@ def resolve_version(session: Session, workspace_id: str, report_id: str, ref: st
     v = session.scalar(q.where(ReportVersion.version_no == int(ref))) if ref.isdigit() and len(ref) < 6 else \
         session.scalar(q.where(ReportVersion.id == ref))
     if v is None:
-        raise NotFound("version introuvable pour ce rapport")
+        raise NotFound("version not found for this report")
     return v
 
 
@@ -221,7 +221,7 @@ def compare_versions(session: Session, workspace_id: str, report_id: str, a: str
 
 def compare_exercises(ctx: Any, session: Session, workspace_id: str, ex_a: str, ex_b: str) -> dict[str, Any]:
     if not gaps_port.gaps_available(ctx):
-        raise Conflict("service des lacunes indisponible", code="gaps.unavailable")
+        raise Conflict("gaps service unavailable", code="gaps.unavailable")
     ga, gb = (gaps_port.read_gaps(ctx, session, workspace_id, e) for e in (ex_a, ex_b))
     return {"a": ex_a, "b": ex_b, "basis": "fingerprint", **compare_gap_lists(ga, gb)}
 
@@ -232,16 +232,16 @@ def import_report(ctx: Any, session: Session, workspace_id: str, *, title: str, 
                   by: str | None) -> Report:
     ext = ("." + filename.rsplit(".", 1)[-1].lower()) if "." in filename else ""
     if ext not in UPLOAD_TYPES:
-        raise Unprocessable("format non pris en charge (PDF, MD ou DOCX)", details={"allowed": sorted(UPLOAD_TYPES)})
+        raise Unprocessable("unsupported format (PDF, MD or DOCX)", details={"allowed": sorted(UPLOAD_TYPES)})
     if not data:
-        raise Unprocessable("fichier vide")
+        raise Unprocessable("empty file")
     if (ext == ".pdf" and not data.startswith(b"%PDF")) or (ext == ".docx" and not data.startswith(b"PK")):
-        raise Unprocessable("le contenu du fichier ne correspond pas à son extension")
+        raise Unprocessable("file content does not match its extension")
     if ext == ".md":
         try:
             data.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise Unprocessable("le fichier Markdown doit être en UTF-8") from exc
+            raise Unprocessable("the Markdown file must be UTF-8 encoded") from exc
     sha = ctx.blobs.put_bytes(data)
     safe_name = filename.replace("\\", "/").rsplit("/", 1)[-1][:300]
     r = Report(workspace_id=workspace_id, kind="imported", title=title, exercise_id=exercise_id, confidentiality=confidentiality,
@@ -257,7 +257,7 @@ def import_report(ctx: Any, session: Session, workspace_id: str, *, title: str, 
 def add_findings(session: Session, workspace_id: str, report_id: str, rows: list[dict[str, Any]]) -> list[ImportedFinding]:
     r = get_report(session, workspace_id, report_id)
     if r.kind != "imported":
-        raise Conflict("les constats saisis ne s'ajoutent qu'à un rapport importé")
+        raise Conflict("entered findings can only be added to an imported report")
     out = [ImportedFinding(workspace_id=workspace_id, report_id=r.id, title=x["title"], body=x.get("body") or "",
                            code_hint=x.get("code_hint"), severity_hint=x.get("severity_hint"), source_page=x.get("source_page"),
                            status=x.get("status") or "extracted") for x in rows]
@@ -274,21 +274,21 @@ def list_findings(session: Session, workspace_id: str, report_id: str) -> list[I
 def get_finding(session: Session, workspace_id: str, finding_id: str) -> ImportedFinding:
     f = session.scalar(select(ImportedFinding).where(ImportedFinding.id == finding_id, ImportedFinding.workspace_id == workspace_id))
     if f is None:
-        raise NotFound("constat importé introuvable")
+        raise NotFound("imported finding not found")
     return f
 
 
 def link_prior(ctx: Any, session: Session, workspace_id: str, finding_id: str, gap_id: str, exercise_id: str, relation: str,
                note: str | None) -> GapPriorLink:
     if relation not in RELATIONS:
-        raise Unprocessable("relation invalide", details={"allowed": list(RELATIONS)})
+        raise Unprocessable("invalid relation", details={"allowed": list(RELATIONS)})
     f = get_finding(session, workspace_id, finding_id)
     gap = next((g for g in gaps_port.read_gaps(ctx, session, workspace_id, exercise_id) if g.get("id") == gap_id), None) \
         if gaps_port.gaps_available(ctx) else None
     if gap is None:
-        raise NotFound("lacune introuvable dans cet exercice")
+        raise NotFound("gap not found in this exercise")
     if session.scalar(select(GapPriorLink.id).where(GapPriorLink.gap_id == gap_id, GapPriorLink.imported_finding_id == f.id)):
-        raise Conflict("lien déjà enregistré")
+        raise Conflict("link already recorded")
     link = GapPriorLink(workspace_id=workspace_id, gap_id=gap_id, gap_fingerprint=gap.get("fingerprint"), exercise_id=exercise_id,
                         imported_finding_id=f.id, relation=relation, note=note)
     session.add(link)

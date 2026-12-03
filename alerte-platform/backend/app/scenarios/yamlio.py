@@ -43,13 +43,13 @@ def export_yaml(session: Session, ws: str, scenario_id: str) -> str:
 
 def import_yaml(session: Session, ws: str, text: str | bytes, mandates: Any = None) -> tuple[Any, list[str]]:
     if len(text) > MAX_BYTES:
-        raise Unprocessable("fichier YAML trop volumineux", code="scenario.import_too_large")
+        raise Unprocessable("YAML file too large", code="scenario.import_too_large")
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise Unprocessable("YAML invalide", code="scenario.import_invalid", details={"error": str(exc)[:200]}) from exc
+        raise Unprocessable("invalid YAML", code="scenario.import_invalid", details={"error": str(exc)[:200]}) from exc
     if not isinstance(doc, dict) or doc.get("format") != FORMAT or not isinstance(doc.get("scenario"), dict):
-        raise Unprocessable(f"format attendu : {FORMAT}", code="scenario.import_invalid")
+        raise Unprocessable(f"expected format: {FORMAT}", code="scenario.import_invalid")
     warnings: list[str] = []
     s = doc["scenario"]
     country_id = None
@@ -58,14 +58,14 @@ def import_yaml(session: Session, ws: str, text: str | bytes, mandates: Any = No
         name, iso = (c.get("name"), c.get("iso2")) if isinstance(c, dict) else (c, c)
         row = session.scalar(select(Country).where(Country.workspace_id == ws, (Country.iso2 == iso) | (Country.name == name)))
         if row is None:
-            warnings.append(f"pays introuvable dans l'espace, ignoré : {name or iso}")
+            warnings.append(f"country not found in the workspace, ignored: {name or iso}")
         else:
             country_id = row.id
     try:
         data = ScenarioCreate(code=s.get("code"), title=s.get("title"), description=s.get("description") or "",
                               language=s.get("language") or "en", version=int(s.get("version") or 1), country_id=country_id)
     except Exception as exc:  # noqa: BLE001 - erreur de validation Pydantic : message utilisateur
-        raise Unprocessable("scénario invalide", code="scenario.import_invalid", details={"error": str(exc)[:300]}) from exc
+        raise Unprocessable("invalid scenario", code="scenario.import_invalid", details={"error": str(exc)[:300]}) from exc
     by_code = {i.code: i.id for i in session.scalars(select(Institution).where(Institution.workspace_id == ws))}
     sc = service.create_scenario(session, ws, data)  # code existant → 409
     for n, item in enumerate(doc.get("injects") or [], 1):
@@ -75,14 +75,14 @@ def import_yaml(session: Session, ws: str, text: str | bytes, mandates: Any = No
                 if code in by_code:
                     rec_ids.append(by_code[code])
                 else:
-                    warnings.append(f"inject {n} : institution inconnue « {code} », destinataire ignoré")
+                    warnings.append(f"inject {n}: unknown institution \"{code}\", recipient ignored")
             dem = [DemandIn(**d) for d in item.get("demands") or []]
             payload = InjectCreate(sim_time=str(item.get("sim_time") or ""), title=item.get("title"),
                                    body=item.get("body") or "", from_actor=item.get("from_actor") or "",
                                    fault_mode=item.get("fault_mode") or "none", system_output=item.get("system_output"),
                                    source_note=item.get("source_note"), tags=item.get("tags") or [])
         except Exception as exc:  # noqa: BLE001
-            raise Unprocessable(f"inject {n} invalide", code="scenario.import_invalid", details={"error": str(exc)[:300]}) from exc
+            raise Unprocessable(f"inject {n} invalid", code="scenario.import_invalid", details={"error": str(exc)[:300]}) from exc
         inj, _ = service.create_inject(session, ws, sc.id, payload, mandates)
         service.set_recipients(session, ws, inj, rec_ids)
         warnings += [f"inject {n} : {w}" for w in service.set_demands(session, ws, inj, dem, mandates, strict=False)]

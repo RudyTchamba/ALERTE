@@ -54,7 +54,7 @@ def create_workspace(session: Session, name: str, slug: str | None) -> tuple[Wor
     session.add(ws)
     session.flush()
     plain, h = generate_token("own")
-    session.add(AccessToken(workspace_id=ws.id, role="owner", label="Propriétaire", token_hash=h))
+    session.add(AccessToken(workspace_id=ws.id, role="owner", label="Owner", token_hash=h))
     session.flush()
     return ws, plain
 
@@ -80,13 +80,13 @@ def resolve_principal(session: Session, plain: str) -> Principal | None:
 def get_workspace(session: Session, workspace_id: str) -> Workspace:
     ws = session.get(Workspace, workspace_id)
     if ws is None:
-        raise NotFound("espace de travail introuvable")
+        raise NotFound("workspace not found")
     return ws
 
 
 def create_token(session: Session, p: Principal, data: TokenCreate) -> tuple[str, AccessToken]:
     if data.role == "owner" and p.role != "owner":
-        raise Forbidden("seul un propriétaire peut créer un jeton propriétaire")
+        raise Forbidden("only an owner can create an owner token")
     plain, h = generate_token(data.role[:3])
     expires = utcnow() + dt.timedelta(hours=data.expires_in_hours) if data.expires_in_hours else None
     row = AccessToken(workspace_id=p.workspace_id, role=data.role, label=data.label, token_hash=h,
@@ -104,9 +104,9 @@ def list_tokens(session: Session, workspace_id: str) -> list[AccessToken]:
 def revoke_token(session: Session, p: Principal, token_id: str) -> None:
     row = session.scalar(select(AccessToken).where(AccessToken.id == token_id, AccessToken.workspace_id == p.workspace_id))
     if row is None:
-        raise NotFound("jeton introuvable")
+        raise NotFound("token not found")
     if row.id == p.token_id:
-        raise Conflict("impossible de révoquer le jeton utilisé pour cette requête", code="token.self_revoke")
+        raise Conflict("cannot revoke the token used for this request", code="token.self_revoke")
     row.revoked_at = utcnow()
 
 
@@ -115,7 +115,7 @@ def revoke_token(session: Session, p: Principal, token_id: str) -> None:
 def _get_country(session: Session, workspace_id: str, country_id: str) -> Country:
     row = session.scalar(select(Country).where(Country.id == country_id, Country.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("pays introuvable")
+        raise NotFound("country not found")
     return row
 
 
@@ -133,7 +133,7 @@ def create_country(session: Session, workspace_id: str, data: CountryCreate) -> 
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("un pays de ce nom existe déjà dans l'espace", code="country.duplicate") from exc
+        raise Conflict("a country with this name already exists in the workspace", code="country.duplicate") from exc
     return row
 
 
@@ -160,7 +160,7 @@ def delete_country(session: Session, workspace_id: str, country_id: str) -> None
     in_use = session.scalar(select(func.count()).select_from(Institution)
                             .where(Institution.workspace_id == workspace_id, Institution.country_id == country_id))
     if in_use or is_referenced(session, "country", country_id):
-        raise Conflict("ce pays est utilisé : archivez-le au lieu de le supprimer", code="country.in_use")
+        raise Conflict("this country is in use: archive it instead of deleting it", code="country.in_use")
     session.delete(row)
 
 
@@ -170,7 +170,7 @@ def _get_institution(session: Session, workspace_id: str, institution_id: str) -
     row = session.scalar(select(Institution).where(Institution.id == institution_id,
                                                    Institution.workspace_id == workspace_id))
     if row is None:
-        raise NotFound("institution introuvable")
+        raise NotFound("institution not found")
     return row
 
 
@@ -192,7 +192,7 @@ def create_institution(session: Session, workspace_id: str, data: InstitutionCre
     try:
         session.flush()
     except IntegrityError as exc:
-        raise Conflict("une institution de ce code existe déjà dans l'espace", code="institution.duplicate") from exc
+        raise Conflict("an institution with this code already exists in the workspace", code="institution.duplicate") from exc
     return row
 
 
@@ -220,5 +220,5 @@ def archive_institution(session: Session, workspace_id: str, institution_id: str
 def delete_institution(session: Session, workspace_id: str, institution_id: str) -> None:
     row = _get_institution(session, workspace_id, institution_id)
     if is_referenced(session, "institution", institution_id):
-        raise Conflict("cette institution est utilisée : archivez-la au lieu de la supprimer", code="institution.in_use")
+        raise Conflict("this institution is in use: archive it instead of deleting it", code="institution.in_use")
     session.delete(row)

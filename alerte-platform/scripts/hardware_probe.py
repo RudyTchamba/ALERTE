@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sonde matérielle d'ALERTE : Linux, Windows, macOS. Bibliothèque standard uniquement (Python 3.9+), aucune installation.
+"""ALERTE hardware probe: Linux, Windows, macOS. Standard library only (Python 3.9+), no installation.
 
 Sert à décider QUELLE machine hébergera les modèles d'IA (génération, embeddings), avant de choisir un modèle ou une
 instance AWS. Elle ne mesure aucune performance : elle relève des FAITS (système, CPU, RAM, GPU, VRAM, disque, outils).
@@ -41,14 +41,14 @@ def run(cmd: list[str], timeout: int = 20) -> tuple[int, str]:
 def powershell(script: str) -> tuple[int, str]:
     exe = shutil.which("powershell") or shutil.which("pwsh")
     if not exe:
-        return 1, "PowerShell introuvable"
+        return 1, "PowerShell not found"
     return run([exe, "-NoProfile", "-NonInteractive", "-Command", script], timeout=40)
 
 
 # ------------------------------------------------------------------ CPU / RAM / disque
 
 def cpu_info() -> dict:
-    info: dict = {"model": platform.processor() or "inconnu", "logical_cores": None, "physical_cores": None}
+    info: dict = {"model": platform.processor() or "unknown", "logical_cores": None, "physical_cores": None}
     try:
         import os
         info["logical_cores"] = os.cpu_count()
@@ -118,7 +118,7 @@ def disk_info() -> dict:
     try:
         u = shutil.disk_usage(here)
         return {"checked_volume_free_gb": round(u.free / 2**30, 1), "checked_volume_total_gb": round(u.total / 2**30, 1),
-                "note": "volume du dossier courant ; les modèles et la base vectorielle demandent de l'espace libre sur le volume de données"}
+                "note": "volume of the current folder; the models and the vector base need free space on the data volume"}
     except OSError as exc:
         return {"error": str(exc)}
 
@@ -137,16 +137,16 @@ def gpu_info() -> dict:
                     out["nvidia"].append({"name": parts[0], "vram_total_mib": int(parts[1]),
                                           "vram_free_mib": int(parts[2]) if parts[2].isdigit() else None, "driver": parts[3]})
         else:
-            out["notes"].append("nvidia-smi présent mais en erreur : " + txt.splitlines()[0][:160])
+            out["notes"].append("nvidia-smi present but failing: " + txt.splitlines()[0][:160])
         c, txt = run([smi])
         m = re.search(r"CUDA Version:\s*([\d.]+)", txt)
         if m:
             out["cuda_version_supported_by_driver"] = m.group(1)
     else:
-        out["notes"].append("nvidia-smi absent : pas de GPU NVIDIA utilisable détecté (ou pilotes non installés)")
+        out["notes"].append("nvidia-smi absent: no usable NVIDIA GPU detected (or drivers not installed)")
     if OS == "Linux":
         if shutil.which("rocm-smi"):
-            out["other"].append({"name": "AMD ROCm détecté (rocm-smi présent)", "detail": "VRAM : lancer `rocm-smi --showmeminfo vram`"})
+            out["other"].append({"name": "AMD ROCm detected (rocm-smi present)", "detail": "VRAM: run `rocm-smi --showmeminfo vram`"})
         if shutil.which("lspci"):
             c, txt = run(["lspci"])
             for ln in txt.splitlines():
@@ -160,7 +160,7 @@ def gpu_info() -> dict:
                 for d in data if isinstance(data, list) else [data]:
                     ram = d.get("AdapterRAM")
                     out["other"].append({"name": d.get("Name"), "adapter_ram_gb_unreliable": round(ram / 2**30, 1) if ram else None,
-                                         "note": "AdapterRAM plafonne à 4 Go (limite 32 bits) : fiez-vous à nvidia-smi pour la VRAM réelle"})
+                                         "note": "AdapterRAM is capped at 4 GB (32-bit limit): rely on nvidia-smi for the real VRAM"})
             except ValueError:
                 pass
     elif OS == "Darwin":
@@ -168,7 +168,7 @@ def gpu_info() -> dict:
         for ln in txt.splitlines():
             if re.search(r"Chipset Model|VRAM|Metal", ln):
                 out["other"].append({"name": ln.strip()[:140]})
-        out["notes"].append("Apple Silicon : la mémoire est UNIFIÉE (partagée CPU/GPU) ; voir la RAM totale")
+        out["notes"].append("Apple Silicon: memory is UNIFIED (shared CPU/GPU); see the total RAM")
     return out
 
 
@@ -179,7 +179,7 @@ def tool_version(cmd: list[str]) -> str | None:
     if not exe:
         return None
     c, out = run([exe] + cmd[1:])
-    return out.splitlines()[0][:160] if out else ("présent" if c == 0 else "présent (version illisible)")
+    return out.splitlines()[0][:160] if out else ("present" if c == 0 else "present (version unreadable)")
 
 
 def tools_info() -> dict:
@@ -201,17 +201,17 @@ def tools_info() -> dict:
             names = sorted(json.loads(out)) if c == 0 else None
         except ValueError:
             names = None
-        t["docker_runtimes"] = ", ".join(names) if names else "docker info en erreur (démon arrêté ? droits ?)"
-        t["docker_nvidia_runtime"] = ("oui" if "nvidia" in names else "non") if names else "inconnu"
+        t["docker_runtimes"] = ", ".join(names) if names else "docker info failing (daemon stopped? permissions?)"
+        t["docker_nvidia_runtime"] = ("yes" if "nvidia" in names else "no") if names else "unknown"
     if OS == "Windows":
         c, out = run(["wsl", "--status"])
-        t["wsl"] = "présent" if c == 0 else "absent ou non activé"
+        t["wsl"] = "present" if c == 0 else "absent or not enabled"
         if c == 0:
             c2, out2 = run(["wsl", "--list", "--verbose"])
             t["wsl_distributions"] = [re.sub(r"\s+", " ", ln.replace("\x00", "")).strip()
                                       for ln in out2.replace("\x00", "").splitlines()[1:] if ln.strip()][:6]
     if OS == "Linux":
-        t["running_in_wsl"] = "oui" if "microsoft" in platform.release().lower() else "non"
+        t["running_in_wsl"] = "yes" if "microsoft" in platform.release().lower() else "no"
     return t
 
 
@@ -228,27 +228,27 @@ def ollama_models() -> dict:
 # ------------------------------------------------------------------ lecture indicative
 
 def assess(report: dict) -> list[str]:
-    """Constats indicatifs. Ce ne sont PAS des mesures de performance : voir docs/runbooks/dimensionnement-modeles.md."""
+    """Indicative findings. These are NOT performance measurements: see backend/README.md, section 5.4."""
     notes: list[str] = []
     g = report["gpu"]["nvidia"]
     if g:
         total = sum(x["vram_total_mib"] for x in g) / 1024
         best = max(x["vram_total_mib"] for x in g) / 1024
-        notes.append(f"GPU NVIDIA : {len(g)} carte(s), plus grosse VRAM {best:.0f} Go (cumul {total:.0f} Go).")
-        notes.append("Les poids d'un modèle quantifié en 4 bits occupent très approximativement 0,55 Go par milliard de paramètres, "
-                     "en 8 bits environ 1,05, en 16 bits environ 2 ; il faut AJOUTER le cache de contexte et une marge "
-                     "(plusieurs Go). Estimation indicative, à confirmer par un essai.")
+        notes.append(f"NVIDIA GPU: {len(g)} card(s), largest VRAM {best:.0f} GB (total {total:.0f} GB).")
+        notes.append("The weights of a 4-bit quantized model take very roughly 0.55 GB per billion parameters, "
+                     "about 1.05 in 8-bit, about 2 in 16-bit; the context cache and a margin must be ADDED "
+                     "(several GB). Indicative estimate, to be confirmed by a trial.")
         if best < 12:
-            notes.append("VRAM < 12 Go : seuls de petits modèles (≈ 7-8 B en 4 bits) sont envisageables ; contexte limité.")
+            notes.append("VRAM < 12 GB: only small models (≈ 7-8 B in 4-bit) are feasible; limited context.")
     else:
-        notes.append("Aucun GPU NVIDIA détecté : inférence sur CPU possible mais très lente avec des prompts de plusieurs milliers de "
-                     "jetons (mesuré sur une machine à 4 cœurs : 15 à 33 s pour un modèle de 1,5 B) ; à réserver aux tests de câblage.")
+        notes.append("No NVIDIA GPU detected: CPU inference is possible but very slow with prompts of several thousand "
+                     "tokens (measured on a 4-core machine: 15 to 33 s for a 1.5 B model); reserve it for wiring tests.")
     ram = report["ram"]["total_gb"]
     if ram is not None and ram < 16:
-        notes.append(f"RAM {ram} Go : juste pour héberger l'application ET un modèle ; séparer les deux machines si possible.")
+        notes.append(f"RAM {ram} GB: tight for hosting the application AND a model; separate the two machines if possible.")
     if OS == "Windows":
-        notes.append("Windows : Ollama natif est la voie la plus simple ; vLLM nécessite en général WSL2/Linux (à confirmer sur la "
-                     "documentation officielle de la version utilisée).")
+        notes.append("Windows: native Ollama is the simplest route; vLLM generally requires WSL2/Linux (to be confirmed in the "
+                     "official documentation of the version used).")
     return notes
 
 
@@ -265,29 +265,29 @@ def collect() -> dict:
 
 
 def to_text(r: dict) -> str:
-    L: list[str] = ["ALERTE — rapport matériel (sonde v1) — " + r["generated_utc"] + " UTC", "=" * 64]
-    L.append(f"Système      : {r['os']['system']} {r['os']['release']} ({r['os']['machine']})")
-    L.append(f"Processeur   : {r['cpu']['model']} — {r['cpu']['physical_cores']} cœurs physiques / {r['cpu']['logical_cores']} logiques")
-    L.append(f"RAM          : {r['ram']['total_gb']} Go au total, {r['ram']['available_now_gb']} Go disponibles maintenant")
+    L: list[str] = ["ALERTE — hardware report (probe v1) — " + r["generated_utc"] + " UTC", "=" * 64]
+    L.append(f"System       : {r['os']['system']} {r['os']['release']} ({r['os']['machine']})")
+    L.append(f"Processor    : {r['cpu']['model']} — {r['cpu']['physical_cores']} physical cores / {r['cpu']['logical_cores']} logical")
+    L.append(f"RAM          : {r['ram']['total_gb']} GB total, {r['ram']['available_now_gb']} GB available now")
     d = r["disk"]
-    L.append(f"Disque       : {d.get('checked_volume_free_gb')} Go libres sur {d.get('checked_volume_total_gb')} Go (volume du dossier courant)")
-    L.append("GPU NVIDIA   : " + ("aucun" if not r["gpu"]["nvidia"] else ""))
+    L.append(f"Disk         : {d.get('checked_volume_free_gb')} GB free of {d.get('checked_volume_total_gb')} GB (volume of the current folder)")
+    L.append("NVIDIA GPU   : " + ("none" if not r["gpu"]["nvidia"] else ""))
     for x in r["gpu"]["nvidia"]:
-        L.append(f"   - {x['name']} : {x['vram_total_mib']} MiB de VRAM ({x['vram_free_mib']} MiB libres), pilote {x['driver']}")
+        L.append(f"   - {x['name']} : {x['vram_total_mib']} MiB of VRAM ({x['vram_free_mib']} MiB free), driver {x['driver']}")
     if r["gpu"].get("cuda_version_supported_by_driver"):
-        L.append(f"   CUDA maximal accepté par le pilote : {r['gpu']['cuda_version_supported_by_driver']}")
+        L.append(f"   Maximum CUDA supported by the driver: {r['gpu']['cuda_version_supported_by_driver']}")
     for x in r["gpu"]["other"]:
-        L.append("   autre : " + "; ".join(f"{k}={v}" for k, v in x.items() if v))
+        L.append("   other: " + "; ".join(f"{k}={v}" for k, v in x.items() if v))
     for n in r["gpu"]["notes"]:
         L.append("   note : " + n)
-    L.append("Outils       :")
+    L.append("Tools        :")
     for k, v in r["tools"].items():
         L.append(f"   - {k}: {v if v not in (None, '', []) else 'absent'}")
     o = r["ollama"]
-    L.append("Ollama (localhost:11434) : " + ("joignable" if o["reachable"] else "injoignable ou absent"))
+    L.append("Ollama (localhost:11434): " + ("reachable" if o["reachable"] else "unreachable or absent"))
     for m in o["models"]:
-        L.append(f"   - {m['name']} ({m['size_gb']} Go)")
-    L.append("Lecture indicative (PAS une mesure de performance) :")
+        L.append(f"   - {m['name']} ({m['size_gb']} GB)")
+    L.append("Indicative reading (NOT a performance measurement):")
     for n in r["indicative_notes"]:
         L.append("   * " + n)
     return "\n".join(L) + "\n"
@@ -295,9 +295,9 @@ def to_text(r: dict) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--out", default=".", help="dossier où écrire le rapport (défaut : dossier courant)")
-    ap.add_argument("--label", default="", help="étiquette libre sans donnée personnelle (ex. linux-gpu, windows-gpu, aws-g5)")
-    ap.add_argument("--no-write", action="store_true", help="afficher seulement, sans écrire de fichier")
+    ap.add_argument("--out", default=".", help="folder to write the report to (default: current folder)")
+    ap.add_argument("--label", default="", help="free label without personal data (e.g. linux-gpu, windows-gpu, aws-g5)")
+    ap.add_argument("--no-write", action="store_true", help="display only, without writing a file")
     a = ap.parse_args()
     rep = collect()
     text = to_text(rep)
@@ -308,7 +308,7 @@ def main() -> int:
         out.mkdir(parents=True, exist_ok=True)
         (out / f"alerte-hardware-{label}.txt").write_text(text, encoding="utf-8")
         (out / f"alerte-hardware-{label}.json").write_text(json.dumps(rep, indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"Rapports écrits : {out / ('alerte-hardware-' + label + '.txt')} et .json — relisez-les avant de les partager.")
+        print(f"Reports written: {out / ('alerte-hardware-' + label + '.txt')} and .json — review them before sharing.")
     return 0
 
 

@@ -199,7 +199,7 @@ def _clean_meta(meta: dict) -> dict:
         parsed = DocumentUpdate(**{k: v for k, v in meta.items() if k not in ("code",)})
     except ValidationError as exc:
         from ..core.errors import Unprocessable
-        raise Unprocessable("métadonnées invalides", code="validation.failed",
+        raise Unprocessable("invalid metadata", code="validation.failed",
                             details={"errors": [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]}) from exc
     out = parsed.model_dump(exclude_none=True)
     if meta.get("code"):
@@ -220,7 +220,7 @@ def patch_doc(doc_id: str, body: DocumentUpdate, p: Principal = Depends(Write), 
     if data.get("replaced_by_id"):
         tgt = get_document(session, p.workspace_id, data["replaced_by_id"])  # 404 si autre espace
         if tgt.id == d.id:
-            raise AppError("un document ne peut pas se remplacer lui-même", code="kb.document.self_replace")
+            raise AppError("a document cannot replace itself", code="kb.document.self_replace")
         data.setdefault("validity", "replaced")
     for k, v in data.items():
         if k in ("title", "reliability", "validity", "redistribution", "evidence_default") and v is None:
@@ -262,7 +262,7 @@ def _version(session: Session, ws: str, doc_id: str, version_no: int) -> tuple[D
     d = get_document(session, ws, doc_id)
     v = session.scalar(select(DocumentVersion).where(DocumentVersion.document_id == d.id, DocumentVersion.version_no == version_no))
     if v is None:
-        raise NotFound("version introuvable", code="kb.version.not_found")
+        raise NotFound("version not found", code="kb.version.not_found")
     return d, v
 
 
@@ -305,7 +305,7 @@ def reprocess_version(doc_id: str, version_no: int, p: Principal = Depends(Write
     d, v = _version(session, p.workspace_id, doc_id, version_no)
     get_kb(session, p.workspace_id, d.kb_id, allow_archived=False)
     if not pipeline.original_exists(rt, v):
-        raise Conflict("fichier source introuvable : réimportez le document", code="kb.reprocess.source_missing")
+        raise Conflict("source file not found: re-import the document", code="kb.reprocess.source_missing")
     pipeline.prepare_reprocess(session, p.workspace_id, v.id)
     session.commit()
     from .ingest import ingest_version
@@ -411,7 +411,7 @@ def embed(kb_id: str, body: EmbedRequest | None = None, p: Principal = Depends(W
     except AppError:
         raise
     except Exception as exc:  # noqa: BLE001 - serveur d'embeddings injoignable / non configuré
-        raise AppError(f"serveur d'embeddings indisponible : {exc}", code="kb.embedder_unavailable", status_code=503) from exc
+        raise AppError(f"embeddings server unavailable: {exc}", code="kb.embedder_unavailable", status_code=503) from exc
     return {"job": _job(ctx, "kb_embed", lambda jc: kbops.embed_kb(rt, jc, kb_id, reembed=reembed), p.workspace_id,
                         {"kb_id": kb_id, "reembed": reembed})}
 
@@ -427,7 +427,7 @@ def search(kb_id: str, body: SearchRequest, p: Principal = Depends(Read), sessio
     hits = rt.search.search(scope, body.query, body.k, filters=flt)
     degraded = any(h.signals.get("degraded") for h in hits) if hits else False
     return {"scope_hash": scope.scope_hash(), "degraded": degraded or _probe_degraded(rt),
-            "label": "BM25 (FTS5) + vectoriel + RRF" if not degraded else "recherche dégradée : lexical seul",
+            "label": "BM25 (FTS5) + vectoriel + RRF" if not degraded else "degraded search: lexical only",
             "hits": [{"chunk_id": h.chunk_id, "document_version_id": h.document_version_id, "doc_code": h.doc_code,
                       "doc_title": h.doc_title, "article": h.article, "page": h.page, "score": h.score, "snippet": h.snippet,
                       "text": h.text, "signals": h.signals} for h in hits]}
@@ -443,7 +443,7 @@ def _expected(session: Session, ws: str, kb_id: str, eid: str) -> KBExpectedDocu
     e = session.scalar(select(KBExpectedDocument).where(KBExpectedDocument.id == eid, KBExpectedDocument.kb_id == kb_id,
                                                         KBExpectedDocument.workspace_id == ws))
     if e is None:
-        raise NotFound("document attendu introuvable", code="kb.expected.not_found")
+        raise NotFound("expected document not found", code="kb.expected.not_found")
     return e
 
 
@@ -467,7 +467,7 @@ def add_expected(kb_id: str, body: ExpectedCreate, p: Principal = Depends(Write)
                  session: Session = Depends(get_session)) -> dict:
     get_kb(session, p.workspace_id, kb_id)
     if body.matched_document_id and get_document(session, p.workspace_id, body.matched_document_id).kb_id != kb_id:
-        raise NotFound("document introuvable dans cette base", code="kb.document.not_found")
+        raise NotFound("document not found in this knowledge base", code="kb.document.not_found")
     e = KBExpectedDocument(workspace_id=p.workspace_id, kb_id=kb_id, **body.model_dump())
     session.add(e)
     session.flush()
@@ -480,7 +480,7 @@ def patch_expected(kb_id: str, eid: str, body: ExpectedUpdate, p: Principal = De
     e = _expected(session, p.workspace_id, kb_id, eid)
     data = body.model_dump(exclude_unset=True)
     if data.get("matched_document_id") and get_document(session, p.workspace_id, data["matched_document_id"]).kb_id != kb_id:
-        raise NotFound("document introuvable dans cette base", code="kb.document.not_found")
+        raise NotFound("document not found in this knowledge base", code="kb.document.not_found")
     for k, v in data.items():
         setattr(e, k, v)
     return _exp_out(e)
@@ -514,7 +514,7 @@ def start_export(kb_id: str, body: ExportRequest, p: Principal = Depends(Write),
 def _export_row(session: Session, ws: str, eid: str) -> KBExport:
     e = session.scalar(select(KBExport).where(KBExport.id == eid, KBExport.workspace_id == ws))
     if e is None:
-        raise NotFound("export introuvable", code="kb.export.not_found")
+        raise NotFound("export not found", code="kb.export.not_found")
     return e
 
 
@@ -530,7 +530,7 @@ def download_export(export_id: str, p: Principal = Depends(Read), session: Sessi
                     ctx: AppContext = Depends(get_ctx)):  # noqa: ANN201
     e = _export_row(session, p.workspace_id, export_id)
     if e.status != "done" or not e.blob_sha256:
-        raise Conflict("export non terminé", code="kb.export.not_ready")
+        raise Conflict("export not finished", code="kb.export.not_ready")
     return FileResponse(rt_of(ctx).blobs.path_for(e.blob_sha256), media_type="application/zip",
                         filename=e.filename or "alerte-kb.zip")
 
@@ -542,7 +542,7 @@ def start_import(file: UploadFile = File(...), p: Principal = Depends(Write), se
     try:
         sha, _ = rt.blobs.put_stream(file.file, max_bytes=af.MAX_UNCOMPRESSED)
     except ValueError as exc:
-        raise AppError("archive trop volumineuse", code="kb.import.too_large", status_code=413) from exc
+        raise AppError("archive too large", code="kb.import.too_large", status_code=413) from exc
     imp = KBImport(workspace_id=p.workspace_id, blob_sha256=sha, status="validating")
     session.add(imp)
     session.commit()
@@ -557,7 +557,7 @@ def start_import(file: UploadFile = File(...), p: Principal = Depends(Write), se
 def _import_row(session: Session, ws: str, iid: str) -> KBImport:
     i = session.scalar(select(KBImport).where(KBImport.id == iid, KBImport.workspace_id == ws))
     if i is None:
-        raise NotFound("import introuvable", code="kb.import.not_found")
+        raise NotFound("import not found", code="kb.import.not_found")
     return i
 
 
@@ -574,12 +574,12 @@ def confirm_import(import_id: str, body: ImportConfirm | None = None, p: Princip
     rt = rt_of(ctx)
     i = _import_row(session, p.workspace_id, import_id)
     if i.status != "validated":
-        raise Conflict("l'import doit être validé (dry-run sans erreur) avant confirmation", code="kb.import.not_validated",
+        raise Conflict("the import must be validated (dry run without errors) before confirmation", code="kb.import.not_validated",
                        details={"status": i.status})
     opts = (body or ImportConfirm()).model_dump()
     if opts["mode"] == "new_version":
         if not opts["target_kb_id"]:
-            raise AppError("target_kb_id requis pour new_version", code="validation.failed", status_code=422)
+            raise AppError("target_kb_id required for new_version", code="validation.failed", status_code=422)
         get_kb(session, p.workspace_id, opts["target_kb_id"], allow_archived=False)
     return {"job": _job(ctx, "kb_import_confirm", lambda jc: archive.confirm_import(rt, jc, import_id, opts),
                         p.workspace_id, {"import_id": import_id})}
@@ -589,7 +589,7 @@ def confirm_import(import_id: str, body: ImportConfirm | None = None, p: Princip
 def _job_of(ctx: AppContext, ws: str, job_id: str) -> dict:
     j = ctx.jobs.get(job_id)
     if j is None or j["workspace_id"] != ws:
-        raise NotFound("job introuvable", code="job.not_found")
+        raise NotFound("job not found", code="job.not_found")
     return j
 
 
@@ -606,7 +606,7 @@ def sse_events(ctx: AppContext, ws: str, job_id: str, after: int, *, poll_s: flo
     while time.monotonic() - started < max_s:
         j = ctx.jobs.get(job_id)
         if j is None or j["workspace_id"] != ws:
-            yield 'event: failed\ndata: {"error": "job introuvable"}\n\n'
+            yield 'event: failed\ndata: {"error": "job not found"}\n\n'
             return
         counter = int(round(j["progress"] * 1000))
         if counter > last_id and j["status"] not in JobStatus.TERMINAL:

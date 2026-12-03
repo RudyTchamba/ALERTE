@@ -23,8 +23,8 @@ def test_action_derivation_requires_justification(mclient, h):
     r = mclient.post(f"{API}/actions", json={"code": "x", "label": "X", "derivation": "scenario_author"}, headers=h)
     assert r.status_code == 422 and r.json()["error"]["code"] == "action.justification_required"
     a = mk_action(mclient, h, "x", "scenario_author", justification="choix du concepteur")
-    assert "concepteur" in a["presentation"] and "officielle" not in a["presentation"]
-    assert mk_action(mclient, h, "y", reference_note="Cadre de référence §3")["presentation"] == "attente documentée"
+    assert "designer" in a["presentation"] and "official" not in a["presentation"]
+    assert mk_action(mclient, h, "y", reference_note="Cadre de référence §3")["presentation"] == "documented expectation"
     assert mclient.post(f"{API}/actions", json={"code": "x", "label": "X", "derivation": "referential"}, headers=h).status_code == 409
     r = mclient.patch(f"{API}/actions/{a['id']}", json={"justification": ""}, headers=h)
     assert r.status_code == 422
@@ -77,7 +77,7 @@ def test_validation_workflow_and_inactive_when_source_disappears(mclient, h, kno
     # la source disparaît de la KB -> INACTIF (et exclu de l'export)
     del knowledge.chunks["C1"]
     got = mclient.get(f"{API}/mandates/{m['id']}", headers=h).json()
-    assert got["active"] is False and "introuvable" in got["inactive_reason"]
+    assert got["active"] is False and "not found" in got["inactive_reason"]
     with app.state.ctx.session_factory() as s:
         assert service.export_active_mandates(s, got_ws(s), {inst}, {"DV1"}) == []
     assert mclient.delete(f"{API}/mandates/{m['id']}", headers=h).status_code == 409  # validé : rejeter d'abord
@@ -213,4 +213,4 @@ def test_mandates_import_error_tells_how_to_create_the_missing_action(mclient, h
     mk_inst(mclient, h, "AAA")
     mand = "line_id,country,institution,kind,action,description\nL1,XX,AAA,power,inconnue,Pouvoir\n"
     rep = mclient.post(f"{API}/mandates/import-csv?dry_run=true", content=mand, headers={**h, "content-type": "text/csv"}).json()
-    assert "Catalogue d'actions" in rep["errors"][0]["error"]
+    assert "Action catalogue" in rep["errors"][0]["error"]

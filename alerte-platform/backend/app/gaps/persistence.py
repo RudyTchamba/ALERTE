@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from ..core.canonical_json import canonical_sha256
 from ..core.db import utcnow
+from . import constants as C
 from .constants import ENGINE_VERSION
 from .detection import GapCandidate
-from .models import Gap, GapEvidence, NegativeSearch
+from .models import Gap, GapEvidence, GapReview, NegativeSearch
 from .negative_search import NegativeResult
 
 CONSEQUENCES = {
@@ -45,6 +46,7 @@ def persist_candidates(session: Session, snapshot: dict[str, Any], exercise_id: 
         row.action_code, row.kb_ids, row.queries, row.languages = r.action_code, r.kb_ids, r.queries, r.languages
         row.corpus_documents, row.corpus_coverage, row.coverage_missing = r.corpus_documents, r.coverage, r.coverage_missing
         row.top_hits, row.verdict, row.run_at = r.top_hits, r.verdict, utcnow()
+        row.neg_version, row.measures = r.neg_version, r.measures
         session.flush()
         neg_ids[key] = row.id
     existing = {g.group_key: g for g in session.scalars(select(Gap).where(Gap.workspace_id == ws, Gap.exercise_id == exercise_id))}
@@ -52,7 +54,7 @@ def persist_candidates(session: Session, snapshot: dict[str, Any], exercise_id: 
     for c in cands:
         fields = _machine_fields(c, lang)
         detail = {"notes": c.notes, "signals": c.signals, "tags": sorted(c.tags), "scripted": c.scripted,
-                  "proposed_mandate": c.proposed_mandate, "neg_status": c.neg_status, "action_key": c.action_key,
+                  "proposed_mandate": c.proposed_mandate, "neg_status": c.neg_status, "neg_verdict": c.neg_verdict, "neg_version": C.NEG_VERSION if c.neg_verdict else None, "action_key": c.action_key,
                   "demand_derivations": sorted(c.derivations), "commitment": integrity["commitment"],
                   "snapshot_integrity": integrity["snapshot"], "rules_sha256": integrity["rules_sha256"],
                   "engine_version": ENGINE_VERSION, "registry_source": integrity.get("registry_states")}
@@ -75,9 +77,11 @@ def persist_candidates(session: Session, snapshot: dict[str, Any], exercise_id: 
             result["unchanged"] += 1
         else:
             edited = set(gap.edited_fields or [])
+            before = {"evidence_basis": gap.evidence_basis, "confidence": gap.confidence, "cause": gap.cause}
             for k, v in fields.items():
                 if k not in edited:
                     setattr(gap, k, v)
+            _flag_basis_change(session, gap, before, edited)
             if "severity" not in edited:
                 gap.severity = c.severity
             gap.detail, gap.engine_hash, gap.is_current = detail, h, True
@@ -99,3 +103,17 @@ def persist_candidates(session: Session, snapshot: dict[str, Any], exercise_id: 
                 g.is_current = False
                 result["stale"] += 1
         session.flush()
+
+
+def _flag_basis_change(session: Session, gap: Gap, before: dict[str, Any], edited: set[str]) -> None:
+    """Un constat DÉJÀ examiné par un humain (confirmé / contesté) dont la base de preuve change à la re-détection est signalé « à réexaminer ».
+    L'historique n'est jamais réécrit : une entrée de revue en AJOUT SEUL (`comment`, auteur système) consigne l'ancienne et la nouvelle valeur ;
+    le statut de validation, lui, ne change jamais tout seul (seule la revue humaine confirme, conteste ou rejette)."""
+    if gap.validation_status not in ("confirmed", "disputed"):
+        return
+    diff = {k: {"from": v, "to": getattr(gap, k)} for k, v in before.items() if k not in edited and getattr(gap, k) != v}
+    if not diff:
+        return
+    session.add(GapReview(gap_id=gap.id, reviewer="system:gap-engine", action="comment", from_status=gap.validation_status,
+                          to_status=gap.validation_status, changes=diff,
+                          comment=f"re-detection ({ENGINE_VERSION}) changed the machine-derived evidence: review required"))

@@ -34,27 +34,28 @@ def test_findings_and_hypotheses_are_separated_and_rejected_excluded():
 
 
 def test_no_ai_label_in_cover_and_content():
-    for mode, label in (("scripted", "SANS IA"), ("cassette", "REJEU")):
+    for mode, label in (("scripted", "NO AI"), ("cassette", "REPLAY")):
         c = asm.assemble(inputs([make_gap("a")], ai_mode=mode))
         assert c["banner"] == label and c["cover"]["ai_label"] == label
         assert label in c["methodology"]["ai_notice"] and any(label in x for x in c["limits"])
     ai = asm.assemble(inputs([make_gap("a")], ai_mode="ai"))
     assert ai["banner"] is None and ai["cover"]["ai_label"] is None and ai["methodology"]["ai_notice"] is None
-    assert asm.assemble(inputs([], ai_mode=None))["banner"] == "MODE IA NON DÉTERMINÉ"
+    assert asm.assemble(inputs([], ai_mode=None))["banner"] == "AI MODE UNDETERMINED"
 
 
 def test_scripted_observed_signal_is_caveated():
     c = asm.assemble(inputs([make_gap("a", basis="observed")], ai_mode="scripted"))
-    assert any("mode sans IA" in x for x in c["findings"][0]["caveats"])
+    assert any("no-AI mode" in x for x in c["findings"][0]["caveats"])
 
 
 def test_absence_statement_uses_corpus_and_coverage():
     c = asm.assemble(inputs([make_gap("a"), make_gap("c", code="G6", registry_state="partial", negative_searches=[]),
                              make_gap("d", code="X1", negative_searches=[])]))
     by = {f["id"]: f for f in c["findings"]}
-    assert by["gap-a"]["absence_statement"] == "non trouvée dans le corpus K (12 documents ; couverture 80 %)"
-    assert "non trouvée dans le corpus K" in by["gap-c"]["absence_statement"] and "couverture 80 %" in by["gap-c"]["absence_statement"]
-    assert "registre des mandats non entièrement revu" in by["gap-c"]["absence_statement"] and "sans mandat" in by["gap-c"]["absence_statement"]
+    assert by["gap-a"]["absence_statement"] == ("no relevant passage retrieved in corpus K (12 documents; coverage 80%): "
+                                                "a search result, not proof of non-existence")
+    # aucune recherche négative enregistrée : AUCUNE formulation (on n'affirme pas qu'une recherche a eu lieu), même pour une règle d'absence
+    assert by["gap-c"]["absence_statement"] is None
     assert by["gap-d"]["absence_statement"] is None  # règle non « absence » et pas de recherche négative
 
 
@@ -65,7 +66,7 @@ def test_references_need_two_jurisdictions():
     ok = make_gap("c")
     c = asm.assemble(inputs([one, two_same, ok]))
     refs = {r["gap_id"]: r for r in c["references"]}
-    assert refs["gap-a"]["status"] == "insufficient_sources" and "insuffisantes : 1" in refs["gap-a"]["message"]
+    assert refs["gap-a"]["status"] == "insufficient_sources" and "insufficient international sources: 1" in refs["gap-a"]["message"]
     assert refs["gap-b"]["status"] == "insufficient_sources"
     assert refs["gap-c"]["status"] == "sufficient" and refs["gap-c"]["message"] is None
 
@@ -81,29 +82,29 @@ def test_plan_is_separate_and_reviews_summarised():
 def test_not_assessed_and_not_computed_are_never_zero():
     c = asm.assemble(inputs([make_gap("a")]))
     assert c["scorecard"]["status"] == "not_available" and c["scorecard"]["dimensions"] == []
-    assert all(m["status"] == "not_computed" and m["value"] is None and m["text"] == "non calculé" for m in c["metrics"].values())
-    assert any("Métrique T3 : non calculée" in x for x in c["limits"])
+    assert all(m["status"] == "not_computed" and m["value"] is None and m["text"] == "not computed" for m in c["metrics"].values())
+    assert any("Metric T3: not computed" in x for x in c["limits"])
     sc = {"overall_status": "not_assessed", "overall_score": None, "scale": "0-5", "dimensions_assessed": 0, "dimensions_total": 1,
           "note": "n", "dimensions": [{"number": 1, "name": "D", "score": None, "assessed": 0, "total": 2}]}
     c2 = asm.assemble(inputs([], scorecard=sc, metrics={"T2": {"status": "computed", "value": 0.97, "passed": True}}))
-    assert c2["scorecard"]["dimensions"][0]["status"] == "non évalué" and c2["scorecard"]["dimensions"][0]["score"] is None
+    assert c2["scorecard"]["dimensions"][0]["status"] == "not assessed" and c2["scorecard"]["dimensions"][0]["score"] is None
     assert c2["metrics"]["T2"]["value"] == 0.97 and c2["metrics"]["T1"]["value"] is None
-    assert any("non évalué" in x for x in c2["limits"])
+    assert any("not assessed" in x for x in c2["limits"])
 
 
 def test_limits_cover_corpus_ocr_scripted_fictive_and_integrity():
     c = asm.assemble(inputs([make_gap("a")], ledger={"head_seq": 3, "head_hash": "d" * 64, "events": 3,
                                                        "verify": {"ok": False, "first_bad_seq": 2, "reason": "hash invalide"}}))
     text = " ".join(c["limits"])
-    for needle in ("FICTIF", "couverture documentaire attendue/présente 50 %", "OCR", "n'est jamais une preuve d'inexistence",
-                   "infalsifiable", "ALERTE INTÉGRITÉ", "n° 2"):
+    for needle in ("FICTITIOUS", "expected/present document coverage 50%", "OCR", "is never proof of non-existence",
+                   "tamper-proof", "INTEGRITY ALERT", "no. 2"):
         assert needle in text, needle
 
 
 def test_gap_service_unavailable_is_not_zero():
     c = asm.assemble(inputs(None))
     assert c["executive_summary"]["gaps_available"] is False and c["executive_summary"]["findings_count"] is None
-    assert any("indisponible" in x for x in c["limits"])
+    assert any("unavailable" in x for x in c["limits"])
 
 
 def test_content_is_json_safe_and_hashable():

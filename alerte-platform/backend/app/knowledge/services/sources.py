@@ -45,11 +45,11 @@ class SourceError(Exception):
 def validate_scope(scope: str | None) -> str:
     """Code de périmètre (ex. `CM`, `AE`, `GL`, `ITU`) ; un chemin `organizations/ITU` est accepté (relatif au dossier racine)."""
     if not scope:
-        raise SourceError("un périmètre explicite est obligatoire (code de pays ou de base, ex. CM)", "sources.scope_required")
+        raise SourceError("an explicit scope is required (country or knowledge base code, e.g. CM)", "sources.scope_required")
     parts = scope.split("/")
     ok = (len(parts) == 1 and SCOPE_RE.match(parts[0]) and parts[0].lower() != ORG_DIR) or (len(parts) == 2 and parts[0] == ORG_DIR and SCOPE_RE.match(parts[1]))
     if not ok:
-        raise SourceError(f"code de périmètre invalide : {scope!r} (attendu : 2 à 32 caractères A-Z a-z 0-9 _ -, ex. CM)", "sources.scope_invalid")
+        raise SourceError(f"invalid scope code: {scope!r} (expected: 2 to 32 characters A-Z a-z 0-9 _ -, e.g. CM)", "sources.scope_invalid")
     return scope
 
 
@@ -57,7 +57,7 @@ def scope_relpath(scope_kind: str | None, code: str) -> str:
     """Dossier (relatif à la racine des sources) d'une base : `CM`, `GL` ou `organizations/ITU`."""
     code = re.sub(r"[^A-Za-z0-9_-]", "_", code or "").strip("_-")
     if not SCOPE_RE.match(code):
-        raise SourceError(f"code de base inutilisable comme dossier : {code!r}", "sources.scope_invalid")
+        raise SourceError(f"knowledge base code unusable as a folder name: {code!r}", "sources.scope_invalid")
     return f"{ORG_DIR}/{code}" if scope_kind == "organization" else code
 
 
@@ -153,9 +153,9 @@ def migrate(sources_root: Path, jobs: Iterable[tuple[str, Path, str, str | None]
         validate_scope(scope)
         folder = folder.resolve()
         if not folder.is_dir():
-            raise SourceError(f"dossier source introuvable : {folder}", "sources.source_missing")
+            raise SourceError(f"source folder not found: {folder}", "sources.source_missing")
         if sources_root == folder or sources_root in folder.parents or folder in sources_root.parents:
-            raise SourceError("le dossier de destination ne doit pas être dans (ou contenir) le dossier source", "sources.overlap")
+            raise SourceError("the destination folder must not be inside (or contain) the source folder", "sources.overlap")
         seen.setdefault(scope, index_scope(sources_root, scope))
         taken.setdefault(scope, set(seen[scope].values()))
         dest_dir = scope_dir(sources_root, scope)
@@ -164,13 +164,13 @@ def migrate(sources_root: Path, jobs: Iterable[tuple[str, Path, str, str | None]
             item = MigrationItem(scope, str(pdf), kind, label, pdf.name, sha256=sha, size=pdf.stat().st_size)
             if sha in seen[scope]:
                 item.decision, item.duplicate_of = "duplicate_skipped", f"{scope}/{seen[scope][sha]}"
-                item.note = "même contenu déjà présent dans la portée : non recopié"
+                item.note = "same content already present in the scope: not copied again"
                 report.items.append(item)
                 continue
             name = unique_physical_name(dest_dir, pdf.name, sha, taken[scope])
             item.decision = "renamed_collision" if name != safe_physical_name(pdf.name) else "copied"
             if item.decision == "renamed_collision":
-                item.note = "un autre fichier de même nom (contenu différent) existe : suffixe technique ajouté"
+                item.note = "another file with the same name (different content) exists: technical suffix added"
             item.destination = f"{scope}/{name}"
             if not dry_run:
                 dest_dir.mkdir(parents=True, exist_ok=True)
@@ -180,7 +180,7 @@ def migrate(sources_root: Path, jobs: Iterable[tuple[str, Path, str, str | None]
                 shutil.copystat(pdf, target, follow_symlinks=True)
                 if sha256_file(target) != sha:
                     target.unlink(missing_ok=True)
-                    raise SourceError(f"copie corrompue pour {pdf.name} (SHA-256 différent) : abandon", "sources.copy_mismatch")
+                    raise SourceError(f"corrupted copy for {pdf.name} (SHA-256 mismatch): aborted", "sources.copy_mismatch")
                 item.migrated_at = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
             seen[scope][sha] = name
             taken[scope].add(name)
@@ -235,7 +235,7 @@ def stage_stream(sources_root: Path, stream: BinaryIO, *, max_bytes: int | None 
                     break
                 size += len(buf)
                 if max_bytes is not None and size > max_bytes:
-                    raise ValueError("fichier trop volumineux")
+                    raise ValueError("file too large")
                 h.update(buf)
                 out.write(buf)
     except BaseException:
@@ -260,5 +260,5 @@ def resolve(sources_root: Path, relpath: str) -> Path:
     root = sources_root.resolve()
     p = (root / relpath).resolve()
     if root != p and root not in p.parents:
-        raise SourceError("chemin de stockage hors de la racine des sources", "sources.path_escape")
+        raise SourceError("storage path outside the sources root", "sources.path_escape")
     return p

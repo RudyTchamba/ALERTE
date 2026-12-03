@@ -120,7 +120,7 @@ def test_openai_compat_500_timeout_and_garbage_are_unavailable(server):  # noqa:
     with pytest.raises(ProviderUnavailable, match="500"):
         p.complete(MSGS, schema=SCHEMA)
     server.mode = "slow"
-    with pytest.raises(ProviderUnavailable, match="délai"):
+    with pytest.raises(ProviderUnavailable, match="timed out"):
         p.complete(MSGS, schema=SCHEMA)
     server.mode = "badbody"
     with pytest.raises(ProviderUnavailable):
@@ -172,13 +172,13 @@ def test_cassette_replay_identical_and_divergence_detected(tmp_path):  # noqa: A
     r2 = cas.complete(MSGS, schema=SCHEMA, step_key="step:1")
     assert r2.text == r1.text and r2.response_sha256 == r1.response_sha256 and r2.provider == "cassette"
     changed = [LLMMessage("system", "sys CHANGED"), MSGS[1]]
-    with pytest.raises(CassetteError, match="diverg"):
+    with pytest.raises(CassetteError, match="mismatch"):
         cas.complete(changed, schema=SCHEMA, step_key="step:1")
-    with pytest.raises(CassetteError, match="aucune réponse"):
+    with pytest.raises(CassetteError, match="no recorded response"):
         cas.complete(MSGS, schema=SCHEMA, step_key="step:2")
     with pytest.raises(CassetteError):
         provider_for({"provider": "cassette", "extra": {"cassette": "../../etc/passwd"}}, s)
-    with pytest.raises(CassetteError, match="introuvable"):
+    with pytest.raises(CassetteError, match="not found"):
         provider_for({"provider": "cassette", "extra": {"cassette": "absent"}}, s)
 
 

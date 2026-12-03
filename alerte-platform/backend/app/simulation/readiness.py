@@ -26,37 +26,37 @@ def compute_readiness(ctx: Any, session: Session, ex: Exercise, seats: list[Seat
     svcs = {n: optional_svc(ctx, n) for n in ("agents", "scenarios", "mandates", "knowledge", "workspaces")}
     for name, s in svcs.items():
         if s is None:
-            _chk(out, BLOCKING, "service.unavailable", f"service '{name}' non enregistré", name)
+            _chk(out, BLOCKING, "service.unavailable", f"service '{name}' not registered", name)
     if any(s is None for s in svcs.values()):
         return _result(out)
     agents, scenarios, mandates, knowledge, workspaces = (svcs[k] for k in
                                                           ("agents", "scenarios", "mandates", "knowledge", "workspaces"))
     # 1/12 sièges ----------------------------------------------------------------------------
     if not seats:
-        _chk(out, BLOCKING, "seats.none", "aucun siège défini")
+        _chk(out, BLOCKING, "seats.none", "no seat defined")
     institutions: dict[str, Any] = {}
     snaps: dict[str, dict] = {}
     for s in seats:
         try:
             institutions[s.institution_id] = workspaces.get_institution(session, ws, s.institution_id)
         except NotFound:
-            _chk(out, BLOCKING, "seat.institution_missing", "institution introuvable", s.code)
+            _chk(out, BLOCKING, "seat.institution_missing", "institution not found", s.code)
         if s.controller not in ("agent", "human", "scripted"):
-            _chk(out, BLOCKING, "seat.no_controller", "siège sans contrôleur valide", s.code)
+            _chk(out, BLOCKING, "seat.no_controller", "seat has no valid controller", s.code)
         if s.controller in ("agent", "scripted") and not s.agent_id:
-            _chk(out, BLOCKING, "seat.no_controller", "contrôleur agent sans agent affecté", s.code)
+            _chk(out, BLOCKING, "seat.no_controller", "agent controller without an assigned agent", s.code)
         if s.controller == "human" and not (s.human_name or "").strip():
-            _chk(out, BLOCKING, "seat.human_unnamed", "siège humain sans humain nommé", s.code)
+            _chk(out, BLOCKING, "seat.human_unnamed", "human seat without a named human", s.code)
         if s.controller == "human" and not s.agent_id:
-            _chk(out, WARNING, "seat.human_no_agent", "siège humain sans agent : pas de recherche KB ni de reprise", s.code)
+            _chk(out, WARNING, "seat.human_no_agent", "human seat without an agent: no KB search and no takeover", s.code)
         if s.agent_id:
             try:
                 snaps[s.agent_id] = agents.export_agent_snapshot(session, ws, s.agent_id)
             except NotFound:
-                _chk(out, BLOCKING, "agent.missing", "agent introuvable", s.code)
+                _chk(out, BLOCKING, "agent.missing", "agent not found", s.code)
     # 2 fournisseur --------------------------------------------------------------------------
     if ex.ai_mode == "scripted":
-        _chk(out, INFO, "provider.scripted", "fournisseur scripted explicitement choisi : exercice SANS IA")
+        _chk(out, INFO, "provider.scripted", "scripted provider explicitly chosen: exercise WITHOUT AI")
     to_probe: dict[str, tuple[dict, list[str]]] = {}
     for s in seats:
         a = snaps.get(s.agent_id or "")
@@ -65,9 +65,9 @@ def compute_readiness(ctx: Any, session: Session, ex: Exercise, seats: list[Seat
         prof = effective_profile(ctx, ex, a.get("model_profile")) or {}
         if ex.ai_mode == "ai":
             if not prof.get("provider") or not prof.get("model"):
-                _chk(out, BLOCKING, "agent.no_model_profile", "profil de modèle invalide", s.code)
+                _chk(out, BLOCKING, "agent.no_model_profile", "invalid model profile", s.code)
             elif prof.get("provider") in ("scripted", "cassette"):
-                _chk(out, BLOCKING, "provider.not_ai", "fournisseur de test incompatible avec ai_mode=ai", s.code)
+                _chk(out, BLOCKING, "provider.not_ai", "test provider incompatible with ai_mode=ai", s.code)
             else:
                 key = f"{prof.get('provider')}|{prof.get('model')}|{prof.get('endpoint_ref')}"
                 to_probe.setdefault(key, (prof, []))[1].append(s.code)
@@ -75,17 +75,17 @@ def compute_readiness(ctx: Any, session: Session, ex: Exercise, seats: list[Seat
     # réel. Sans cela, chaque activation tomberait en décision de repli sans message, alors que la préparation serait « verte ».
     for prof, codes in to_probe.values():
         if not hasattr(agents, "probe_profile"):
-            _chk(out, BLOCKING, "provider.not_probed", "la sonde du modèle est indisponible : accessibilité non vérifiée",
+            _chk(out, BLOCKING, "provider.not_probed", "the model probe is unavailable: reachability not verified",
                  str(prof.get("model")))
             continue
         res = agents.probe_profile(prof)
         if not res["ok"]:
             _chk(out, BLOCKING, "provider.test_failed",
-                 f"modèle « {prof.get('model')} » inaccessible ({res.get('error') or 'erreur inconnue'}). Vérifiez le serveur de "
-                 f"modèle, le nom EXACT du modèle servi et la variable {prof.get('endpoint_ref') or 'ALERTE_LLM_BASE_URL'}. "
-                 f"Sièges concernés : {', '.join(codes)}", str(prof.get("model")))
+                 f"model \"{prof.get('model')}\" unreachable ({res.get('error') or 'unknown error'}). Check the model server, "
+                 f"the EXACT name of the served model, and the variable {prof.get('endpoint_ref') or 'ALERTE_LLM_BASE_URL'}. "
+                 f"Affected seats: {', '.join(codes)}", str(prof.get("model")))
         else:
-            _chk(out, INFO, "provider.reachable", f"modèle « {prof.get('model')} » joignable ({res['ms']} ms)", str(prof.get("model")))
+            _chk(out, INFO, "provider.reachable", f"model \"{prof.get('model')}\" reachable ({res['ms']} ms)", str(prof.get("model")))
     # 3 KB -----------------------------------------------------------------------------------
     all_kbs: set[str] = set()
     for s in seats:
@@ -93,47 +93,47 @@ def compute_readiness(ctx: Any, session: Session, ex: Exercise, seats: list[Seat
             continue
         grants = list(agents.kb_grants(session, ws, s.agent_id))
         if (snaps[s.agent_id].get("role_kind") or "institution") not in NON_ACTIVATABLE_ROLES and not grants:
-            _chk(out, BLOCKING, "agent.no_kb_grant", "agent sans base de connaissances accordée", s.code)
+            _chk(out, BLOCKING, "agent.no_kb_grant", "agent without a granted knowledge base", s.code)
         all_kbs.update(grants)
     versions: set[str] = set()
     for kb in sorted(all_kbs):
         v = knowledge.published_document_version_ids(session, ws, [kb])
         if not v:
-            _chk(out, BLOCKING, "kb.not_ready", "KB sans version publiée", kb)
+            _chk(out, BLOCKING, "kb.not_ready", "KB without a published version", kb)
         versions |= set(v)
     # 4/5 scénario ---------------------------------------------------------------------------
     scen: dict = {}
     try:
         scen = scenarios.export_scenario_snapshot(session, ws, ex.scenario_id)
     except NotFound:
-        _chk(out, BLOCKING, "scenario.missing", "scénario introuvable")
+        _chk(out, BLOCKING, "scenario.missing", "scenario not found")
     injects = scen.get("injects", []) if scen else []
     if scen and not injects:
-        _chk(out, BLOCKING, "scenario.no_inject", "scénario sans inject")
+        _chk(out, BLOCKING, "scenario.no_inject", "scenario without inject")
     seat_inst = {s.institution_id for s in seats}
     for i in injects:
         ref = i.get("inject_ref", "?")
         rec = i.get("recipients", [])
         if not rec:
-            _chk(out, BLOCKING, "inject.no_recipient", "inject sans destinataire", ref)
+            _chk(out, BLOCKING, "inject.no_recipient", "inject without recipient", ref)
         for r in rec:
             try:
                 rinst = workspaces.get_institution(session, ws, r)
             except NotFound:
-                _chk(out, BLOCKING, "inject.unknown_recipient", f"destinataire inexistant : {r}", ref)
+                _chk(out, BLOCKING, "inject.unknown_recipient", f"recipient does not exist: {r}", ref)
                 continue
             if r not in seat_inst:
-                _chk(out, BLOCKING, "inject.recipient_without_seat", f"destinataire sans siège : {getattr(rinst, 'code', r)}", ref)
+                _chk(out, BLOCKING, "inject.recipient_without_seat", f"recipient without a seat: {getattr(rinst, 'code', r)}", ref)
         for d in i.get("demands", []):
             if d.get("action_code") and not mandates.action_exists(session, ws, d["action_code"]):
-                _chk(out, BLOCKING, "inject.unknown_action", f"action inconnue : {d['action_code']}", ref)
+                _chk(out, BLOCKING, "inject.unknown_action", f"unknown action: {d['action_code']}", ref)
     from .alerting import sim_minutes
     prev = None
     for i in sorted(injects, key=lambda x: x.get("seq", 0)):
         m = sim_minutes(i.get("sim_time"))
         if m is not None and prev is not None and m < prev[0]:
             _chk(out, WARNING, "inject.time_order",
-                 f"ordre incohérent : « {i.get('title')} » ({i.get('sim_time')}) vient après {prev[1]}",
+                 f"inconsistent order: \"{i.get('title')}\" ({i.get('sim_time')}) comes after {prev[1]}",
                  i.get("inject_ref"))
         if m is not None:
             prev = (m, i.get("sim_time"))
@@ -151,11 +151,11 @@ def compute_readiness(ctx: Any, session: Session, ex: Exercise, seats: list[Seat
         have = {m.get("institution_id") for m in active}
         for iid in inst_ids:
             if iid not in have:
-                _chk(out, WARNING, "institution.no_mandates", "aucun mandat validé : l'agent n'aura aucune base",
+                _chk(out, WARNING, "institution.no_mandates", "no validated mandate: the agent will have no basis",
                      institutions[iid].code)
             if str(mandates.registry_state(session, ws, iid)) != "reviewed_complete":
                 _chk(out, WARNING, "registry.not_reviewed",
-                     "registre non 'reviewed_complete' : les lacunes seront rétrogradées", institutions[iid].code)
+                     "registry not 'reviewed_complete': gaps will be downgraded", institutions[iid].code)
     # 9 budget -------------------------------------------------------------------------------
     cap = int(ex.settings.get("max_llm_calls") or ctx.settings.max_llm_calls)
     est = 0
@@ -166,19 +166,19 @@ def compute_readiness(ctx: Any, session: Session, ex: Exercise, seats: list[Seat
                      for s in seats if s.agent_id in snaps] or [DEFAULT_MAX_STEPS])
         est += n_seats * ROUNDS * steps
     if est > cap * 1.5:
-        _chk(out, BLOCKING, "budget.exceeds", f"appels estimés {est} > 1,5 x plafond {cap}")
+        _chk(out, BLOCKING, "budget.exceeds", f"estimated calls {est} > 1.5 x cap {cap}")
     elif est > cap:
-        _chk(out, WARNING, "budget.high", f"appels estimés {est} > plafond {cap}")
+        _chk(out, WARNING, "budget.high", f"estimated calls {est} > cap {cap}")
     # 8/10 documents -------------------------------------------------------------------------
     if all_kbs and hasattr(knowledge, "coverage"):
         cov = knowledge.coverage(session, ws, sorted(all_kbs))
         if cov.get("ratio") is not None and cov["ratio"] < 1:
-            _chk(out, WARNING, "kb.coverage", f"couverture documentaire incomplète : {cov.get('missing')}")
+            _chk(out, WARNING, "kb.coverage", f"incomplete document coverage: {cov.get('missing')}")
     if hasattr(knowledge, "document_meta"):
         for v in sorted(versions):
             meta = knowledge.document_meta(session, v) or {}
             if meta.get("redistribution") == "unknown":
-                _chk(out, INFO, "document.redistribution_unknown", "redistribution inconnue", v)
+                _chk(out, INFO, "document.redistribution_unknown", "redistribution unknown", v)
     res = _result(out)
     res["estimated_llm_calls"] = est
     res["llm_call_cap"] = cap

@@ -79,7 +79,7 @@ def test_prior_links_appear_separately_in_next_report(rep):
     vid = generate(rep)["version_id"]
     prior = version(rep, vid)["content"]["prior_analyses"]["links"]
     assert len(prior) == 2 and prior[0]["origin"] == "analyse antérieure" and prior[0]["report_title"] == "Rapport technique v2"
-    assert "analyse antérieure" in rep.client.get(f"{API}/report-versions/{vid}/artifacts/md", headers=rep.h).text
+    assert "prior analysis" in rep.client.get(f"{API}/report-versions/{vid}/artifacts/md", headers=rep.h).text
     assert not any(x["id"] in {"gap-a"} for x in version(rep, vid)["content"]["hypotheses"])
 
 

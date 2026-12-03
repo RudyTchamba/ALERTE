@@ -15,7 +15,7 @@ class BlobStore:
 
     def path_for(self, sha256: str) -> Path:
         if len(sha256) != 64 or any(c not in "0123456789abcdef" for c in sha256):
-            raise ValueError("empreinte SHA-256 invalide")
+            raise ValueError("invalid SHA-256 digest")
         return self.root / sha256[:2] / sha256
 
     def exists(self, sha256: str) -> bool:
@@ -51,7 +51,7 @@ class BlobStore:
                         break
                     size += len(buf)
                     if max_bytes is not None and size > max_bytes:
-                        raise ValueError("fichier trop volumineux")
+                        raise ValueError("file too large")
                     h.update(buf)
                     out.write(buf)
             sha = h.hexdigest()

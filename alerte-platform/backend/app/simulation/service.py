@@ -41,9 +41,9 @@ def exercise_guard(session: Session, principal: Principal, exercise_id: str) -> 
     ex = session.scalar(select(Exercise).where(Exercise.id == exercise_id,
                                                Exercise.workspace_id == principal.workspace_id))
     if ex is None:
-        raise NotFound("exercice introuvable")
+        raise NotFound("exercise not found")
     if principal.exercise_id and principal.exercise_id != ex.id:
-        raise Forbidden("jeton lié à un autre exercice", code="workspace.forbidden")
+        raise Forbidden("token bound to another exercise", code="workspace.forbidden")
     return ex
 
 
@@ -56,7 +56,7 @@ def reference_guard(session: Session, kind: str, obj_id: str) -> bool:
 
 def _require_mutable(ex: Exercise) -> None:
     if ex.state not in (states.DRAFT, states.READY):
-        raise Conflict("exercice lancé : configuration figée", code="exercise.immutable", details={"state": ex.state})
+        raise Conflict("exercise started: configuration frozen", code="exercise.immutable", details={"state": ex.state})
 
 
 # --------------------------------------------------------------------------- sorties
@@ -88,7 +88,7 @@ def create_exercise(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
         parent = exercise_guard(s, p, from_id) if from_id else None
         scenario_id = body.scenario_id or (parent.scenario_id if parent else None)
         if not scenario_id:
-            raise Unprocessable("scenario_id requis", code="exercise.scenario_required")
+            raise Unprocessable("scenario_id is required", code="exercise.scenario_required")
         # le scénario doit exister dans l'espace (isolation) : le service lève NotFound sinon
         svc(ctx, "scenarios").export_scenario_snapshot(s, p.workspace_id, scenario_id)
         raw_settings = body.settings if body.settings is not None else (parent.settings if parent else None)
@@ -104,7 +104,7 @@ def create_exercise(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
         try:
             s.flush()
         except Exception as exc:  # noqa: BLE001 - code dupliqué
-            raise Conflict("code d'exercice déjà utilisé", code="exercise.duplicate_code") from exc
+            raise Conflict("exercise code already in use", code="exercise.duplicate_code") from exc
         if parent:
             for r in seat_rows(s, parent.id):
                 seat = Seat(exercise_id=ex.id, code=r.code, institution_id=r.institution_id, agent_id=r.agent_id,
@@ -129,7 +129,7 @@ def delete_exercise(mgr: SimulationManager, p: Principal, ex_id: str) -> None:
     with mgr.write_tx(ex_id) as s:
         ex = exercise_guard(s, p, ex_id)
         if ex.state not in (states.DRAFT, states.READY) or s.get(ExerciseSnapshot, ex.id) is not None:
-            raise Conflict("un exercice lancé ne peut qu'être archivé", code="exercise.started")
+            raise Conflict("a started exercise can only be archived", code="exercise.started")
         for seat in seat_rows(s, ex.id):
             revoke_seat_tokens(None, s, ex, seat.id)
             s.query(SeatAssignment).filter(SeatAssignment.seat_id == seat.id).delete()
@@ -149,7 +149,7 @@ def archive_exercise(mgr: SimulationManager, p: Principal, ex_id: str) -> None:
 def put_seats(ctx: Any, mgr: SimulationManager, p: Principal, ex_id: str, body: schemas.SeatsPut) -> None:
     codes = [x.code for x in body.seats]
     if len(set(codes)) != len(codes):
-        raise Unprocessable("codes de siège dupliqués", code="seat.duplicate_code")
+        raise Unprocessable("duplicate seat codes", code="seat.duplicate_code")
     with mgr.write_tx(ex_id) as s:
         ex = exercise_guard(s, p, ex_id)
         _require_mutable(ex)
@@ -158,7 +158,7 @@ def put_seats(ctx: Any, mgr: SimulationManager, p: Principal, ex_id: str, body: 
             if x.agent_id:
                 svc(ctx, "agents").export_agent_snapshot(s, p.workspace_id, x.agent_id)
             if x.controller == "human" and not (x.human_name or "").strip():
-                raise Unprocessable("siège humain : humain nommé requis", code="seat.human_unnamed",
+                raise Unprocessable("human seat: named human required", code="seat.human_unnamed",
                                     details={"seat": x.code})
         existing = {r.code: r for r in seat_rows(s, ex.id)}
         for code, r in existing.items():
@@ -195,12 +195,12 @@ def invite_seat(mgr: SimulationManager, p: Principal, ex_id: str, seat_code: str
     with mgr.write_tx(ex_id) as s:
         ex = exercise_guard(s, p, ex_id)
         if ex.state in states.TERMINAL_STATES:
-            raise Conflict("exercice terminé", code="exercise.invalid_transition")
+            raise Conflict("exercise ended", code="exercise.invalid_transition")
         seat = s.scalar(select(Seat).where(Seat.exercise_id == ex.id, Seat.code == seat_code))
         if seat is None:
-            raise NotFound("siège introuvable")
+            raise NotFound("seat not found")
         if seat.controller != "human" or not seat.human_name:
-            raise Conflict("siège non confié à un humain nommé", code="seat.not_assigned")
+            raise Conflict("seat not assigned to a named human", code="seat.not_assigned")
         plain, row = ws_service.create_token(s, p, TokenCreate(
             role="player", label=f"{seat.human_name} ({seat.code})", exercise_id=ex.id, seat_id=seat.id,
             expires_in_hours=hours))
@@ -219,7 +219,7 @@ def mark_ready(ctx: Any, mgr: SimulationManager, p: Principal, ex_id: str) -> di
         ex = exercise_guard(s, p, ex_id)
         res = compute_readiness(ctx, s, ex, seat_rows(s, ex.id))
         if not res["ok"]:
-            raise Conflict("contrôles bloquants", code="exercise.readiness_blocked", details={"blocking": res["blocking"]})
+            raise Conflict("blocking checks", code="exercise.readiness_blocked", details={"blocking": res["blocking"]})
         states.assert_transition(ex.state, states.READY)
         ex.state = states.READY
         return res
@@ -233,7 +233,7 @@ def start_exercise(ctx: Any, mgr: SimulationManager, p: Principal, ex_id: str) -
         seats = seat_rows(s, ex.id)
         res = compute_readiness(ctx, s, ex, seats)
         if not res["ok"]:
-            raise Conflict("lancement refusé : contrôles bloquants", code="exercise.readiness_blocked",
+            raise Conflict("launch refused: blocking checks", code="exercise.readiness_blocked",
                            details={"blocking": res["blocking"], "warnings": res["warnings"]})
         payload, registry = build_snapshot(ctx, s, ex, seats)
         sha, commit = snapshot_hash(payload), commitment_hash(payload, registry)
@@ -269,26 +269,26 @@ def post_command(mgr: SimulationManager, session: Session, p: Principal, ex_id: 
     kind = body.kind
     states.assert_command_allowed(ex.state, kind, ex.pace)  # 409 avant toute validation d'arguments
     if kind == "start":
-        raise Conflict("utiliser le lancement", code="exercise.invalid_transition")
+        raise Conflict("use the launch endpoint", code="exercise.invalid_transition")
     model = _ARG_MODELS.get(kind)
     try:
         args = model(**body.args).model_dump(exclude_none=True) if model else {}
     except Exception as exc:  # noqa: BLE001 - ValidationError pydantic
-        raise Unprocessable("arguments de commande invalides", code="command.invalid_args",
+        raise Unprocessable("invalid command arguments", code="command.invalid_args",
                             details={"errors": str(exc)[:500]}) from exc
     if not model and body.args:
-        raise Unprocessable("cette commande n'accepte pas d'arguments", code="command.invalid_args")
+        raise Unprocessable("this command takes no arguments", code="command.invalid_args")
     seats = {x.code for x in seat_rows(session, ex.id)}
     if kind == "surprise" and any(c not in seats for c in args["recipients"]):
-        raise Unprocessable("destinataire(s) inconnu(s)", code="command.invalid_args")
+        raise Unprocessable("unknown recipient(s)", code="command.invalid_args")
     if kind == "seat_switch":
         if args["seat"] not in seats:
-            raise NotFound("siège introuvable")
+            raise NotFound("seat not found")
         if args["controller"] == "human" and not (args.get("human_name") or "").strip():
-            raise Unprocessable("humain nommé requis", code="seat.human_unnamed")
+            raise Unprocessable("named human required", code="seat.human_unnamed")
     if kind == "correction" and session.scalar(select(LedgerEvent.seq).where(
             LedgerEvent.exercise_id == ex.id, LedgerEvent.seq == args["corrects_seq"])) is None:
-        raise Unprocessable("seq à corriger inexistant", code="command.invalid_args")
+        raise Unprocessable("seq to correct does not exist", code="command.invalid_args")
     cid = mgr.submit_command(ex.id, kind, args, f"token:{p.token_id}")
     session.expire_all()
     cmd = session.get(Command, cid)
@@ -300,9 +300,9 @@ def snapshot_view(session: Session, p: Principal, ex_id: str) -> dict[str, Any]:
     ex = exercise_guard(session, p, ex_id)
     snap = session.get(ExerciseSnapshot, ex.id)
     if snap is None:
-        raise Conflict("exercice non lancé : pas de snapshot", code="exercise.not_started")
+        raise Conflict("exercise not started: no snapshot", code="exercise.not_started")
     return {"exercise_id": ex.id, "snapshot_sha256": snap.snapshot_sha256, "commitment_sha256": snap.commitment_sha256,
-            "payload_sha256": snap.payload_sha256, "hash_scope": "snapshot_sha256 exclut exercise.id/code et seat_id",
+            "payload_sha256": snap.payload_sha256, "hash_scope": "snapshot_sha256 excludes exercise.id/code and seat_id",
             "payload": snap.payload, "readiness": snap.readiness, "document_version_ids": snap.document_version_ids}
 
 
@@ -335,7 +335,7 @@ def decisions_view(session: Session, p: Principal, ex_id: str, seat: str | None,
 def inbox_view(session: Session, ex: Exercise, seat_code: str) -> list[dict]:
     seat = session.scalar(select(Seat).where(Seat.exercise_id == ex.id, Seat.code == seat_code))
     if seat is None:
-        raise NotFound("siège introuvable")
+        raise NotFound("seat not found")
     from .engine import inbox_dict
     return [inbox_dict(i) for i in session.scalars(select(InboxItem).where(
         InboxItem.exercise_id == ex.id, InboxItem.seat_id == seat.id).order_by(InboxItem.delivered_seq, InboxItem.id))]

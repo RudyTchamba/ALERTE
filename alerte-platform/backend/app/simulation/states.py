@@ -44,7 +44,7 @@ def can_transition(src: str, dst: str) -> bool:
 
 def assert_transition(src: str, dst: str) -> None:
     if not can_transition(src, dst):
-        raise Conflict(f"transition interdite : {src} -> {dst}", code="exercise.invalid_transition",
+        raise Conflict(f"transition not allowed: {src} -> {dst}", code="exercise.invalid_transition",
                        details={"from": src, "to": dst})
 
 
@@ -56,5 +56,5 @@ def command_allowed(state: str, kind: str, pace: str = "auto") -> bool:
 
 def assert_command_allowed(state: str, kind: str, pace: str = "auto") -> None:
     if not command_allowed(state, kind, pace):
-        raise Conflict(f"commande '{kind}' interdite dans l'état '{state}'", code="exercise.invalid_transition",
+        raise Conflict(f"command '{kind}' not allowed in state '{state}'", code="exercise.invalid_transition",
                        details={"state": state, "command": kind})

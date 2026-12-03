@@ -73,7 +73,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):  # noqa: ANN001
         errors = [{"loc": list(e.get("loc", [])), "msg": e.get("msg"), "type": e.get("type")} for e in exc.errors()]
-        return JSONResponse(_body("validation.failed", "Requête invalide", {"errors": errors}, request), status_code=422)
+        return JSONResponse(_body("validation.failed", "Invalid request", {"errors": errors}, request), status_code=422)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException):  # noqa: ANN001
@@ -81,5 +81,5 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):  # noqa: ANN001
-        log.exception("erreur non gérée", extra={"request_id": getattr(request.state, "request_id", None)})
-        return JSONResponse(_body("internal_error", "Erreur interne", None, request), status_code=500)
+        log.exception("unhandled error", extra={"request_id": getattr(request.state, "request_id", None)})
+        return JSONResponse(_body("internal_error", "Internal error", None, request), status_code=500)

@@ -34,7 +34,7 @@ def issue_token(session: Session, p: Principal, exercise_id: str) -> dict[str, A
 
 def consume_token(session: Session, plain: str, exercise_id: str) -> Principal:
     """Atomique : un jeton ne sert qu'une fois (UPDATE ... WHERE used_at IS NULL)."""
-    bad = Unauthorized("jeton de flux invalide, expiré ou déjà utilisé", code="stream.invalid_token")
+    bad = Unauthorized("stream token invalid, expired or already used", code="stream.invalid_token")
     row = session.scalar(select(StreamToken).where(StreamToken.token_hash == hash_token(plain or "")))
     if row is None or row.exercise_id != exercise_id or row.used_at is not None:
         raise bad

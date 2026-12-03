@@ -22,7 +22,7 @@ _NO_ARTICLE = frozenset({"", "none", "null", "nil", "n a", "na", "sans", "aucun"
 class CitationResult:
     chunk_id: str
     check: str  # pass|fail
-    reason: str  # ok | unknown_chunk | out_of_scope | not_in_retrieval_set | article_mismatch | article_to_confirm | ...
+    reason: str  # ok | unknown_chunk | out_of_scope | not_in_retrieval_set | retrieved_not_presented | article_mismatch | ... | quote_not_in_presented_text
     article: str | None = None
     quote: str = ""
 
@@ -58,11 +58,18 @@ def _chunk_text(chunk: Mapping[str, Any]) -> str:
 
 
 def check_citations(knowledge: Any, session: Any, citations: Sequence[Mapping[str, Any]], *, scope: SearchScope,
-                    retrieval_set: Collection[str] | None, allow_replaced: bool = False) -> list[CitationResult]:
+                    retrieval_set: Collection[str] | None, allow_replaced: bool = False,
+                    presented_text: Mapping[str, str] | None = None) -> list[CitationResult]:
     """Contrôle chaque citation `{chunk_id, article, quote}`.
 
-    `retrieval_set=None` désactive le contrôle n°3 (à n'utiliser que si l'appelant n'a pas d'ensemble de
-    récupération, ex. soumission humaine dont la recherche n'est pas suivie)."""
+    Deux ensembles de nature DIFFÉRENTE, jamais confondus :
+    * `retrieval_set` : les chunks RÉCUPÉRÉS par la recherche. `None` désactive le contrôle n°3 (à n'utiliser que si l'appelant n'a pas
+      d'ensemble de récupération, ex. soumission humaine dont la recherche n'est pas suivie).
+    * `presented_text` : `{chunk_id: texte visible}` des passages effectivement PRÉSENTÉS au modèle dans le prompt qui a produit la
+      décision. `None` (humains, appelants historiques) désactive les contrôles n°4 et n°7 ; un dictionnaire vide signifie « rien n'a été
+      présenté » et fait donc échouer toute citation récupérée.
+    Ordre des contrôles : existence, portée, récupéré, présenté, article, citation dans le chunk, citation dans le texte présenté,
+    document remplacé."""
     results: list[CitationResult] = []
     for c in citations:
         cid = str(c.get("chunk_id") or "")
@@ -85,6 +92,9 @@ def check_citations(knowledge: Any, session: Any, citations: Sequence[Mapping[st
             continue
         if retrieval_set is not None and cid not in retrieval_set:
             results.append(fail("not_in_retrieval_set"))
+            continue
+        if presented_text is not None and cid not in presented_text:
+            results.append(fail("retrieved_not_presented"))  # récupéré, mais absent du prompt qui a produit la décision
             continue
         cited = "" if article is None else str(article)
         if normalize_text(cited) in _NO_ARTICLE:
@@ -109,7 +119,10 @@ def check_citations(knowledge: Any, session: Any, citations: Sequence[Mapping[st
             results.append(fail("quote_not_prose"))
             continue
         if nq not in normalize_text(_chunk_text(chunk)):
-            results.append(fail("quote_not_in_chunk"))
+            results.append(fail("quote_not_in_chunk"))  # fausse dans le document : distincte d'une simple troncature
+            continue
+        if presented_text is not None and nq not in normalize_text(presented_text[cid]):
+            results.append(fail("quote_not_in_presented_text"))  # vraie dans le document, mais hors de l'extrait affiché
             continue
         validity = chunk.get("validity") or chunk.get("document_validity") or chunk.get("doc_validity")
         if validity is None and chunk.get("document_version_id") and hasattr(knowledge, "document_meta"):

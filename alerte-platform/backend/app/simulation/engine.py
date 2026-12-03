@@ -348,7 +348,7 @@ class SimulationManager:
 
     def assert_capacity(self, exercise_id: str) -> None:
         if not self.capacity_ok(exercise_id):
-            raise Conflict("nombre maximal d'exercices actifs atteint", code="exercise.capacity_reached",
+            raise Conflict("maximum number of active exercises reached", code="exercise.capacity_reached",
                            details={"max": self.ctx.settings.max_concurrent_exercises})
 
     def ensure_runner(self, exercise_id: str) -> None:

@@ -40,7 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         assert_foreign_keys_enabled(engine)
         interrupted = ctx.jobs.mark_interrupted_on_startup()
         done = modules.run_setups(ctx)
-        log.info("démarrage : schéma=%s, jobs interrompus=%s, modules=%s", mode, interrupted, done)
+        log.info("startup: schema=%s, interrupted jobs=%s, modules=%s", mode, interrupted, done)
         yield
         ctx.jobs.shutdown(wait=False)
         engine.dispose()

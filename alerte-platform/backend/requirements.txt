@@ -1,5 +1,5 @@
 # Généré depuis requirements.in (python 3.12) — versions épinglées des dépendances directes.
-# Régénérer : voir docs/runbooks/install.md
+# Direct dependencies are listed in requirements.in; this file pins them (see backend/README.md, section 3).
 alembic==1.20.1
 chromadb==1.5.9
 cryptography==50.0.2

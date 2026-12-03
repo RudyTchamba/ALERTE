@@ -77,4 +77,4 @@ def assert_foreign_keys_enabled(engine: Engine) -> None:
     with engine.connect() as conn:
         value = conn.exec_driver_sql("PRAGMA foreign_keys").scalar()
     if value != 1:  # pragma: no cover - défense
-        raise RuntimeError("PRAGMA foreign_keys n'est pas actif : intégrité référentielle désactivée")
+        raise RuntimeError("PRAGMA foreign_keys is not active: referential integrity disabled")

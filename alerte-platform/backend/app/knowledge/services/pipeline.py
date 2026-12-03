@@ -55,10 +55,10 @@ def set_state(session: Session, version: DocumentVersion | str, state: str, mess
               job_id: str | None = None, error: str | None = None) -> DocumentVersion:
     """Change l'état d'une version, dérive l'ancien `status`, journalise. `error` n'est conservé que pour `failed`."""
     if state not in PROCESSING_STATES:
-        raise ValueError(f"état de traitement inconnu : {state}")
+        raise ValueError(f"unknown processing state: {state}")
     v = session.get(DocumentVersion, version) if isinstance(version, str) else version
     if v is None:
-        raise NotFound("version de document introuvable", code="kb.version.not_found")
+        raise NotFound("document version not found", code="kb.version.not_found")
     v.processing_state = state
     v.status = LEGACY_STATUS[state]
     v.processing_error = (error or message) if state == "failed" else None
@@ -68,7 +68,7 @@ def set_state(session: Session, version: DocumentVersion | str, state: str, mess
 
 
 def mark_queued(session: Session, version: DocumentVersion, job_id: str | None = None) -> None:
-    set_state(session, version, "queued", "traitement en file d'attente", job_id=job_id)
+    set_state(session, version, "queued", "processing queued", job_id=job_id)
 
 
 def events(session: Session, version_id: str, limit: int = 200) -> list[dict]:
@@ -83,8 +83,8 @@ def recover_interrupted(factory: sessionmaker[Session]) -> int:
     n = 0
     with factory() as s:
         for v in s.scalars(select(DocumentVersion).where(DocumentVersion.processing_state.in_(IN_FLIGHT_STATES))).all():
-            set_state(s, v, "failed", "traitement interrompu par un arrêt du serveur : relancer le traitement",
-                      error="traitement interrompu par un arrêt du serveur : relancer le traitement")
+            set_state(s, v, "failed", "processing interrupted by a server stop: restart the processing",
+                      error="processing interrupted by a server stop: restart the processing")
             n += 1
         s.commit()
     if n:
@@ -101,14 +101,14 @@ def prepare_reprocess(session: Session, ws: str, version_id: str) -> DocumentVer
     `queued` ; la ré-ingestion recrée proprement chunks/FTS/vecteurs de CETTE version (aucune duplication, autres documents intacts)."""
     v = session.get(DocumentVersion, version_id)
     if v is None or v.workspace_id != ws:
-        raise NotFound("version de document introuvable", code="kb.version.not_found")
+        raise NotFound("document version not found", code="kb.version.not_found")
     if v.processing_state == "retired":
-        raise Conflict("document retiré : rien à relancer", code="kb.reprocess.retired")
+        raise Conflict("document retired: nothing to restart", code="kb.reprocess.retired")
     if v.processing_state in IN_FLIGHT_STATES and v.processing_state not in ("uploaded", "queued"):  # en attente ≠ en cours
-        raise Conflict("traitement déjà en cours", code="kb.reprocess.running")
+        raise Conflict("processing already in progress", code="kb.reprocess.running")
     if is_published(session, v.id):
-        raise Conflict("version publiée : immuable ; importez une nouvelle version du document", code="kb.reprocess.published")
-    set_state(session, v, "queued", "relance demandée")
+        raise Conflict("published version: immutable; import a new version of the document", code="kb.reprocess.published")
+    set_state(session, v, "queued", "restart requested")
     return v
 
 

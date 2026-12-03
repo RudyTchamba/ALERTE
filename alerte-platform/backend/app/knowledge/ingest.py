@@ -94,15 +94,15 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
             PL.set_state(s2, version_id, st, msg, job_id=jid)
             s2.commit()
 
-    prog(0.05, "extraction du texte")
-    state("extracting", "extraction du texte")
+    prog(0.05, "text extraction")
+    state("extracting", "text extraction")
     try:
         ocr = OcrEngine(rt.settings.ocr_langs, rt.settings.resolved_tessdata_dir) if Path(meta["name"]).suffix.lower() == ".pdf" else None
-        ex = extract(meta["path"], Path(meta["name"]).suffix, ocr, on_ocr=lambda n: state("ocr_processing", f"OCR de la page {n}"))
+        ex = extract(meta["path"], Path(meta["name"]).suffix, ocr, on_ocr=lambda n: state("ocr_processing", f"OCR of page {n}"))
     except Exception as exc:  # noqa: BLE001 - échec explicite, jamais silencieux
         msg = str(exc)[:400]
         with rt.factory() as s:
-            PL.set_state(s, version_id, "failed", f"extraction impossible : {msg}", job_id=jid, error=f"extraction impossible : {msg}")
+            PL.set_state(s, version_id, "failed", f"extraction failed: {msg}", job_id=jid, error=f"extraction failed: {msg}")
             s.execute(update(DocumentVersion).where(DocumentVersion.id == version_id).values(
                 quality_report={"error": msg, "code": getattr(exc, "code", "kb.document.unreadable")}))
             s.commit()
@@ -110,8 +110,8 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
             raise
         raise ExtractionError(msg) from exc
 
-    prog(0.35, "normalisation et détection de structure")
-    state("structuring", "normalisation et détection de la structure")
+    prog(0.35, "normalization and structure detection")
+    state("structuring", "normalization and structure detection")
     stats: Counter = Counter()
     texts = [normalize_text(p.text, stats) for p in ex.pages]
     if ex.paged:
@@ -126,7 +126,7 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
             drafts.append(ChunkDraft(r, None, None, off, off + len(r)))
             off += len(r) + 1
     else:
-        state("chunking", "découpage en chunks")
+        state("chunking", "splitting into chunks")
         drafts = chunk_pages([(p.number, t) for p, t in zip(ex.pages, texts, strict=True)], meta["params"])
     full_text = "\n".join(texts)
     doc_lang = meta["doc_lang"] or detect_language(full_text)
@@ -144,15 +144,15 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
     covered = sum(len(d.text) for d in drafts)
     lost_text = ex.method != "csv" and chars_total >= MIN_USEFUL_CHARS and covered < 0.95 * chars_total
     if lost_text:
-        warnings.append(f"texte non couvert par les chunks : {chars_total - covered} caractère(s) sur {chars_total} "
-                        f"({100 * (chars_total - covered) / chars_total:.1f} %) : relire le document")
+        warnings.append(f"text not covered by the chunks: {chars_total - covered} character(s) out of {chars_total} "
+                        f"({100 * (chars_total - covered) / chars_total:.1f} %): review the document")
     if gaps:
-        warnings.append(f"suite des articles interrompue : {len(gaps)} numéro(s) absent(s) ou non reconnu(s) "
-                        f"({', '.join(map(str, gaps[:15]))}{'…' if len(gaps) > 15 else ''}) : relire les pages concernées")
+        warnings.append(f"article sequence broken: {len(gaps)} number(s) missing or not recognized "
+                        f"({', '.join(map(str, gaps[:15]))}{'…' if len(gaps) > 15 else ''}): review the pages concerned")
     if chars_total < MIN_USEFUL_CHARS:
-        warnings.append(f"moins de {MIN_USEFUL_CHARS} caractères utiles ({chars_total}) : scan vide ou mauvais fichier ?")
+        warnings.append(f"fewer than {MIN_USEFUL_CHARS} useful characters ({chars_total}): empty scan or wrong file?")
     if flags:
-        warnings.append(f"{len(flags)} motif(s) d'instruction suspecte signalé(s) (texte non modifié)")
+        warnings.append(f"{len(flags)} suspicious-instruction pattern(s) flagged (text unchanged)")
     pages_blob = rt.blobs.put_bytes(json.dumps(
         [{"page": p.number, "text": t, "method": p.method, "review": p.review_reason}
          for p, t in zip(ex.pages, texts, strict=True)], ensure_ascii=False).encode("utf-8"))
@@ -168,13 +168,13 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
                 if ocr else None),
     }
 
-    prog(0.55, "indexation lexicale")
-    state("indexing", "indexation lexicale (FTS5)")
+    prog(0.55, "lexical indexing")
+    state("indexing", "lexical indexing (FTS5)")
     with rt.factory() as s:
         in_published = s.scalar(select(KBVersionItem.document_version_id).where(
             KBVersionItem.document_version_id == version_id))
         if in_published:
-            raise RuntimeError("version publiée : immuable, impossible de la ré-ingérer")
+            raise RuntimeError("published version: immutable, cannot be re-ingested")
         old = s.scalars(select(Chunk.id).where(Chunk.document_version_id == version_id)).all()
         if old:  # reprise d'une ingestion interrompue : table rase (version non publiée)
             from sqlalchemy import text as sql_text
@@ -202,7 +202,7 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
         s.execute(update(DocumentVersion).where(DocumentVersion.id == version_id).values(
             extraction_method=ex.method, extraction_quality=round(quality, 3),
             pages_to_review=pages_review, quality_report=report, text_blob_sha256=pages_blob))
-        PL.set_state(s, version_id, status, f"{len(drafts)} chunk(s) ; {len(pages_review)} page(s) à relire" if status == "needs_review"
+        PL.set_state(s, version_id, status, f"{len(drafts)} chunk(s); {len(pages_review)} page(s) to review" if status == "needs_review"
                      else f"{len(drafts)} chunk(s)", job_id=jid)
         d_obj = s.get(Document, meta["doc_id"])
         if not d_obj.language and doc_lang != "und":
@@ -214,7 +214,7 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
                               "chunks": len(drafts), "pages_to_review": pages_review, "warnings": warnings}
     if embed and not _embedder_unavailable(rt):
         prog(0.7, "embeddings")
-        state("embedding", "calcul des embeddings de ce document")
+        state("embedding", "computing the embeddings of this document")
         try:
             from .kbops import embed_kb
             result["embedding"] = embed_kb(rt, job, meta["kb_id"], version_ids=[version_id], _span=(0.7, 1.0))
@@ -222,13 +222,13 @@ def ingest_version(rt: KnowledgeRuntime, job: JobContext | None, version_id: str
             result["embedding_error"] = str(exc)[:300]
             with rt.factory() as s:
                 rep = dict(s.get(DocumentVersion, version_id).quality_report or {})
-                rep.setdefault("warnings", []).append(f"embeddings non calculés : {str(exc)[:200]}")
+                rep.setdefault("warnings", []).append(f"embeddings not computed: {str(exc)[:200]}")
                 s.execute(update(DocumentVersion).where(DocumentVersion.id == version_id).values(quality_report=rep))
                 s.commit()
     elif embed:
-        result["embedding_error"] = "serveur d'embeddings non configuré (recherche lexicale seule)"
+        result["embedding_error"] = "embeddings server not configured (lexical search only)"
     with rt.factory() as s:  # état final (après un passage éventuel par `embedding`)
-        PL.set_state(s, version_id, status, "traitement terminé", job_id=jid)
+        PL.set_state(s, version_id, status, "processing finished", job_id=jid)
         s.commit()
     return result
 

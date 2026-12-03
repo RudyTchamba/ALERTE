@@ -22,6 +22,7 @@ from ..contracts import LLMMessage, SearchScope
 from ..core.canonical_json import canonical_sha256
 from ..core.errors import NotFound, Unprocessable
 from .models import Gap, ReformDraft
+from .negative_search import legacy_safe_description
 
 PROMPT_VERSION = "reform-draft-v3"
 MAX_HITS = 12
@@ -147,7 +148,7 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
     gap = service.get_gap(session, workspace_id, gap_id, role)
     engine = ctx.services.get("gap_engine")
     if engine is None:
-        raise NotFound("moteur de lacunes indisponible")
+        raise NotFound("gap engine unavailable")
     snapshot, _ = engine.load_snapshot(session, gap.exercise_id)
     snapshot_sha, code = _exercise_meta(session, gap.exercise_id)
     lang = ((snapshot.get("scenario") or {}).get("language") or "fr")[:2]
@@ -182,13 +183,13 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
     hits_list = (list(framework.values()) + rest)[:MAX_HITS]
     hits = {h.chunk_id: h for h in hits_list}  # ensemble de récupération = exactement ce que le modèle a lu
     if not hits_list:
-        raise Unprocessable("aucun extrait du corpus de l'exercice : impossible d'ancrer un projet de texte",
+        raise Unprocessable("no excerpt from the exercise corpus: cannot anchor a draft text",
                             code="reform.no_sources")
 
     insts = ", ".join(names.get(i, i) for i in (gap.institution_ids or [])) or "(none: no institution holds this action)"
     missions = "\n".join(f"- {names.get(m.get('institution_id'), '?')}: {labels.get(m.get('action_code'), m.get('action_code'))}"
                          for m in snapshot.get("mandates") or [] if not m.get("hypothesis"))
-    user = (f"Gap {gap.code} — {gap.title}\n{gap.description}\nAction concerned: {label}\nInstitutions involved: {insts}\n"
+    user = (f"Gap {gap.code} — {gap.title}\n{legacy_safe_description(gap.description, gap.edited_fields)}\nAction concerned: {label}\nInstitutions involved: {insts}\n"
             f"Institutions of the exercise and their documented missions:\n{missions or '- (none)'}\n"
             f"Exercise: {code} — {(snapshot.get('scenario') or {}).get('title', '')}\n\nRetrieved documents:\n"
             + "\n".join(_hit_block(h) for h in hits_list))
@@ -218,7 +219,7 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
         if attempt == 0:
             msgs = msgs + [LLMMessage("assistant", raw.text[:2000]), LLMMessage("user", hint)]
     if draft is None:
-        raise Unprocessable("le modèle n'a pas produit de projet valide", code="reform.invalid_output")
+        raise Unprocessable("the model did not produce a valid draft", code="reform.invalid_output")
 
     cites = [{"chunk_id": r.chunk_id, "document_version_id": getattr(hits.get(r.chunk_id), "document_version_id", None),
               "doc_code": getattr(hits.get(r.chunk_id), "doc_code", None), "article": r.article, "quote": r.quote,

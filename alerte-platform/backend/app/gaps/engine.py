@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session
 from ..contracts import SearchScope
 from ..core.canonical_json import canonical_sha256
 from ..core.errors import Conflict, NotFound
+from . import constants as C
 from .commitment import compute_commitment, rules_sha256, snapshot_hash
 from .detection import Ev, GapCandidate, Registry, demands_from_snapshot, detect
 from .models import Gap
-from .negative_search import NegativeResult, run_negative_search
+from .negative_search import Calibration, NegativeResult, run_negative_search, search_languages
 from .scoring import finalize
 
 log = logging.getLogger("alerte.gaps")
@@ -54,9 +55,9 @@ class GapEngine:
             row = session.execute(text("SELECT payload, payload_sha256 FROM exercise_snapshot WHERE exercise_id = :e"),
                                   {"e": exercise_id}).first()
         except Exception as exc:
-            raise NotFound("snapshot d'exercice introuvable") from exc
+            raise NotFound("exercise snapshot not found") from exc
         if row is None:
-            raise NotFound("snapshot d'exercice introuvable")
+            raise NotFound("exercise snapshot not found")
         payload = json.loads(row[0]) if isinstance(row[0], (str, bytes)) else row[0]
         return payload, row[1]
 
@@ -79,11 +80,11 @@ class GapEngine:
         Engagement : `commitment_sha256` déclaré vs recalculé ; `match` / `mismatch` / `absent` (jamais bloquant)."""
         snap_ev = next((e["payload"] for e in reversed(events) if e["type"] == "SNAPSHOT"), {})
         if stored_sha and stored_sha != canonical_sha256(snapshot):
-            raise Conflict("le snapshot a été modifié après le lancement (payload_sha256 incohérent)",
+            raise Conflict("the snapshot was modified after launch (payload_sha256 mismatch)",
                            code="gap.snapshot_integrity_failed")
         declared_snap = snap_ev.get("snapshot_sha256")
         if declared_snap and declared_snap != snapshot_hash(snapshot):
-            raise Conflict("le snapshot a été modifié après le lancement (snapshot_sha256 incohérent)",
+            raise Conflict("the snapshot was modified after launch (snapshot_sha256 mismatch)",
                            code="gap.snapshot_integrity_failed")
         declared = snapshot.get("commitment_sha256") or (snapshot.get("exercise") or {}).get("commitment_sha256") \
             or snap_ev.get("commitment_sha256")
@@ -155,8 +156,7 @@ class GapEngine:
             for lg in meta.get("languages") or []:
                 if lg not in langs:
                     langs.append(lg)
-        if not langs:
-            langs = [((snapshot.get("scenario") or {}).get("language") or "fr")[:2]]
+        langs = search_languages(langs, ((snapshot.get("scenario") or {}).get("language") or "fr"))  # `FR`/`fra`/`fr-FR` → `fr`, `und` écarté
         cov: dict[str, Any] = {"ratio": None, "missing": []}
         if know is not None and hasattr(know, "coverage") and kb_ids:
             try:
@@ -166,8 +166,19 @@ class GapEngine:
                 log.exception("coverage indisponible")
         cfg = ((snapshot.get("exercise") or {}).get("settings") or {}).get("gap_detection") or {}
         scope = SearchScope(workspace_id=ws, kb_ids=frozenset(kb_ids), document_version_ids=frozenset(docs), purpose="analyst")
+        # Calibration : UNIQUEMENT celle du code (`constants.CALIBRATION`, issue d'un rapport de mesure) ou injectée par l'application via
+        # `ctx.services["negative_calibration"]`. Les réglages d'exercice (dict libre) ne peuvent PAS en fournir : un auteur d'exercice
+        # ne doit pas pouvoir choisir ses propres seuils. `None` tant qu'aucune calibration n'est établie.
+        calibration = Calibration.from_config(self.ctx.services.get("negative_calibration") or C.CALIBRATION)
+        roots_of = getattr(know, "term_roots", None) if know is not None else None
+
+        def language_of(chunk_id: str) -> str | None:
+            chunk = know.get_chunk(session, chunk_id) if know is not None and hasattr(know, "get_chunk") else None
+            return (chunk or {}).get("language")
+
         return {"search": search, "scope": scope, "kb_ids": kb_ids, "docs": docs, "langs": langs, "coverage": cov,
-                "cfg": cfg, "cache": {}, "neg_rows": {}}
+                "cfg": cfg, "cache": {}, "neg_rows": {}, "calibration": calibration, "roots_of": roots_of,
+                "language_of": language_of if know is not None and hasattr(know, "get_chunk") else None}
 
     def _enrich(self, session: Session, exercise_id: str, snapshot: dict[str, Any], cands: list[GapCandidate],
                 events: list[dict[str, Any]], env: dict[str, Any]) -> None:
@@ -181,7 +192,7 @@ class GapEngine:
                 finalize(c)
                 continue
             if env["search"] is None:
-                c.neg_status = "unavailable"
+                c.neg_status, c.neg_verdict = "unavailable", "unavailable"
                 finalize(c)
                 continue
             res = env["cache"].get(c.action_code)
@@ -192,20 +203,25 @@ class GapEngine:
                     res = run_negative_search(env["search"], env["scope"], action_code=c.action_code, label=label,
                                               languages=env["langs"], corpus_documents=len(env["docs"]),
                                               coverage=env["coverage"]["ratio"], coverage_missing=env["coverage"]["missing"],
-                                              synonyms=syn, cfg=env["cfg"].get("negative_search"))
+                                              synonyms=syn, cfg=env["cfg"].get("negative_search"), calibration=env["calibration"],
+                                              roots_of=env["roots_of"], language_of=env["language_of"])
                 except Exception:
                     log.exception("recherche négative échouée")
                     res = False
                 env["cache"][c.action_code] = res
             if res is False:
-                c.neg_status = "unavailable"
+                c.neg_status, c.neg_verdict = "unavailable", "unavailable"
                 finalize(c)
                 continue
-            c.neg_status, c.strong_hit = "ran", res.verdict == "strong_hit"
+            c.neg_status, c.strong_hit, c.neg_verdict = ("unavailable" if res.verdict == "unavailable" else "ran"), \
+                res.verdict == "strong_hit", res.verdict
             env["neg_rows"][res.query_key] = res
-            c.add_evidence(Ev("negative_search", "counter" if c.strong_hit else "supports",
-                              {"query_key": res.query_key, "verdict": res.verdict, "corpus_documents": res.corpus_documents,
-                               "coverage": res.coverage}, res.statement(lang)))
+            # seule une recherche COMPLÈTE sans résultat (`no_hit`) soutient une absence ; une contre-preuve forte la contredit ;
+            # tout autre état (faible, non concluant, indisponible) est du contexte : il ne prouve rien dans aucun sens
+            role = "counter" if c.strong_hit else ("supports" if res.verdict == "no_hit" else "context")
+            c.add_evidence(Ev("negative_search", role,
+                              {"query_key": res.query_key, "verdict": res.verdict, "neg_version": res.neg_version,
+                               "corpus_documents": res.corpus_documents, "coverage": res.coverage}, res.statement(lang)))
             for h in res.counter_hits:
                 c.add_evidence(Ev("chunk", "counter", {k: h[k] for k in ("chunk_id", "document_version_id", "kb_id", "score",
                                                                          "article", "doc_code")}, h["snippet"]))
@@ -216,7 +232,7 @@ class GapEngine:
             if c.strong_hit:
                 c.artifact = self._is_artifact(c, res, snapshot, events)
                 if c.artifact:
-                    c.note("document pertinent présent dans la portée du siège mais non récupéré (artefact de retrieval)")
+                    c.note("relevant document present in the seat's scope but not retrieved (retrieval artefact)")
             finalize(c)
 
     @staticmethod
@@ -237,10 +253,20 @@ class GapEngine:
             if not seat or not seat.get("agent"):
                 continue
             granted = snapshot.get("grants", {}).get(seat["agent"]["id"], [])
-            retrieved = [e for e in events if e["type"] == "RETRIEVAL" and e["seat_id"] == seat.get("seat_id")]
-            if not retrieved:
-                continue  # aucun retrieval consigné : on ne peut pas conclure à un échec de retrieval
-            seen = {r["chunk_id"] for e in retrieved for r in e["payload"].get("results", [])}
+            seat_events = [e for e in events if e["seat_id"] == seat.get("seat_id")]
+            # « vu » = PRÉSENTÉ à l'agent dans le prompt qui a produit une décision (CITATION_CHECK, D1) ; à défaut (ledger antérieur à D1),
+            # on se rabat sur « récupéré » (RETRIEVAL), seule information disponible
+            checks = [e for e in seat_events if e["type"] == "CITATION_CHECK" and "decision_id" in e["payload"]
+                      and "presented" in e["payload"]]
+            presented = [p for e in checks for p in e["payload"].get("presented") or []]
+            # les recherches du CONSEILLER juridique (`source` = legal_adviser) ne sont pas des passages vus par l'agent institutionnel
+            retrieved = [e for e in seat_events if e["type"] == "RETRIEVAL" and e["payload"].get("source") != "legal_adviser"]
+            if checks:  # mode D1 : « vu » = présenté, même si la liste est VIDE (rien présenté ≠ tout ce qui a été récupéré)
+                seen = {p["chunk_id"] for p in presented}
+            elif retrieved:
+                seen = {r["chunk_id"] for e in retrieved for r in e["payload"].get("results", [])}
+            else:
+                continue  # rien de consigné : on ne peut pas conclure à un échec de retrieval
             for h in res.counter_hits:
                 if h["kb_id"] in granted and h["document_version_id"] in kb_docs.get(h["kb_id"], set()) and h["chunk_id"] not in seen:
                     return True

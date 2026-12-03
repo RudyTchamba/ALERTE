@@ -55,7 +55,7 @@ class FixtureEmbedder:
 class UnavailableEmbedder:
     """Enregistré quand aucun serveur d'embeddings n'est configuré : toute requête échoue explicitement."""
 
-    def __init__(self, reason: str = "serveur d'embeddings non configuré") -> None:
+    def __init__(self, reason: str = "embeddings server not configured") -> None:
         self.reason = reason
         self.fingerprint = EmbedderFingerprint(model="unconfigured", normalized=False, dimension=0)
 
@@ -99,12 +99,12 @@ class OpenAICompatEmbedder:
             try:
                 r = self._client.post(self.url, json={"model": self.model, "input": batch})
             except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError) as exc:
-                last = EmbedderUnavailable(f"serveur d'embeddings injoignable ({type(exc).__name__})")
+                last = EmbedderUnavailable(f"embeddings server unreachable ({type(exc).__name__})")
             else:
                 if r.status_code >= 500 or r.status_code == 429:
-                    last = EmbedderUnavailable(f"serveur d'embeddings indisponible (HTTP {r.status_code})")
+                    last = EmbedderUnavailable(f"embeddings server unavailable (HTTP {r.status_code})")
                 elif r.status_code != 200:
-                    raise EmbedderError(f"embeddings refusés (HTTP {r.status_code}) : {r.text[:200]}")
+                    raise EmbedderError(f"embeddings refused (HTTP {r.status_code}): {r.text[:200]}")
                 else:
                     return self._parse(r, len(batch))
             if attempt < self.retries:
@@ -117,17 +117,17 @@ class OpenAICompatEmbedder:
             items = sorted(r.json()["data"], key=lambda d: d["index"])
             vecs = [np.asarray(d["embedding"], dtype=np.float32) for d in items]
         except (KeyError, TypeError, ValueError) as exc:
-            raise EmbedderError("réponse d'embeddings malformée") from exc
+            raise EmbedderError("malformed embeddings response") from exc
         if len(vecs) != n:
-            raise EmbedderError(f"{len(vecs)} vecteurs reçus pour {n} textes")
+            raise EmbedderError(f"{len(vecs)} vectors received for {n} texts")
         dims = {v.shape[0] for v in vecs}
         if len(dims) != 1 or 0 in dims:
-            raise EmbedderError("dimensions incohérentes dans la réponse")
+            raise EmbedderError("inconsistent dimensions in the response")
         dim = dims.pop()
         if self._dim and dim != self._dim:
-            raise EmbedderError(f"dimension {dim} ≠ {self._dim} attendue : empreinte modifiée, refus de mélanger")
+            raise EmbedderError(f"dimension {dim} ≠ {self._dim} expected: fingerprint changed, refusing to mix")
         if any(not math.isfinite(float(x)) for v in vecs for x in v):
-            raise EmbedderError("vecteur non fini reçu")
+            raise EmbedderError("non-finite vector received")
         self._dim = dim
         return [_normalize(v).tolist() for v in vecs]
 
@@ -145,7 +145,7 @@ def build_embedder(settings, *, revision: str = "", runtime: str = "", quantizat
         return OpenAICompatEmbedder(settings.embed_base_url, settings.embed_model, settings.embed_api_key,
                                     batch_size=settings.embed_batch_size, timeout_s=settings.embed_timeout_s, revision=revision,
                                     runtime=runtime or "openai-compat", quantization=quantization)
-    return UnavailableEmbedder("ALERTE_EMBED_BASE_URL / ALERTE_EMBED_MODEL non définis")
+    return UnavailableEmbedder("ALERTE_EMBED_BASE_URL / ALERTE_EMBED_MODEL not set")
 
 
 def vec_to_blob(v: Sequence[float]) -> bytes:

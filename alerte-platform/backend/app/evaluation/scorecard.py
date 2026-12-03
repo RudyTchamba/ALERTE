@@ -82,5 +82,5 @@ def build_scorecard(session: Session, workspace_id: str, exercise_id: str) -> di
             "overall_score": (sum(scored) / len(scored)) if scored else None,
             "overall_status": "assessed" if scored else "not_assessed",
             "dimensions_assessed": len(scored), "dimensions_total": len(out_dims),
-            "note": "« non évalué » n'est pas un score de 0 ; le score global ne porte que sur les dimensions évaluées.",
+            "note": "\"not assessed\" is not a score of 0; the overall score covers only the assessed dimensions.",
             "dimensions": out_dims}

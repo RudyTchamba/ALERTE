@@ -25,7 +25,8 @@ def test_detect_is_idempotent_and_records_negative_search_with_coverage(env):
     assert g["evidence_basis"] == "documented" and g["confidence"] == "medium" and g["severity"] == 3
     assert g["corpus_coverage"] == 1.0 and g["cause"] == "institutional" and g["validation_status"] == "proposed"
     assert g["section"] == "findings" and g["reference_status"]["status"] == "insufficient_sources"
-    assert "Non trouvé dans le corpus" in g["description"] and "100%" in g["description"]
+    # D2 : formulation prudente (résultat de recherche), jamais « non trouvé »/« n'existe pas » comme fait établi
+    assert "Aucun passage pertinent retrouvé" in g["description"] and "100%" in g["description"] and "pas preuve d'inexistence" in g["description"]
     d = env.client.get(f"{API}/gaps/{g['id']}", headers=env.owner).json()
     assert d["negative_searches"][0]["verdict"] == "no_hit" and d["negative_searches"][0]["corpus_documents"] == 1
     assert {e["kind"] for e in d["evidence"]} >= {"mandate", "event", "negative_search"}
@@ -45,13 +46,16 @@ def test_negative_search_counter_evidence_demotes_but_keeps_the_gap(env):
     d = env.client.get(f"{API}/gaps/{g['id']}", headers=env.owner).json()
     counters = [e for e in d["evidence"] if e["role"] == "counter"]
     assert {e["kind"] for e in counters} == {"negative_search", "chunk"} and d["negative_searches"][0]["verdict"] == "strong_hit"
-    assert any("contre-preuve" in n for n in g["detail"]["notes"])
-    # un hit faible n'invalide pas
+    assert any("counter-evidence" in n for n in g["detail"]["notes"])
+    # un hit faible (passage couvrant les termes mais classé dans UNE seule liste) n'invalide pas la lacune : il la fait seulement
+    # sortir de « documentée » (l'absence n'est pas établie) ; la lacune reste présente et la contre-preuve forte a disparu
     env.search.docs.clear()
-    env.search.add("CH-W", "DV1", ["action a1"], score=0.4)
+    env.search.add("CH-W", "DV1", ["action a1"], lex=None, dense=5)
     env.detect("EX1")
     g = only(env, "EX1")
-    assert g["evidence_basis"] == "documented"
+    assert g["evidence_basis"] == "inferred" and any("possibly relevant" in n for n in g["detail"]["notes"])
+    d = env.client.get(f"{API}/gaps/{g['id']}", headers=env.owner).json()
+    assert d["negative_searches"][0]["verdict"] == "weak_hit" and not [e for e in d["evidence"] if e["role"] == "counter"]
 
 
 def test_corpus_ablation_document_in_scope_makes_the_gap_disappear_and_return(env):
@@ -143,7 +147,7 @@ def test_registry_not_reviewed_is_not_absent_mandate_end_to_end(env):
     env.detect("EX1")
     g = only(env, "EX1")
     assert g["evidence_basis"] == "inferred" and g["registry_state"] == "unreviewed"
-    assert any("registre non revu" in n for n in g["detail"]["notes"])
+    assert any("registry not reviewed" in n for n in g["detail"]["notes"])
 
 
 def test_signal_hypothesis_and_scripted_through_the_ledger(env):

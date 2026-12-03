@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mesure de latence d'un serveur de génération compatible OpenAI (Ollama, vLLM…) avec une charge ressemblant à une activation d'agent ALERTE.
+"""Latency measurement of an OpenAI-compatible generation server (Ollama, vLLM…) with a load resembling an ALERTE agent activation.
 
 Sert au DIMENSIONNEMENT : combien de secondes par appel sur CETTE machine, avec CE modèle ? Aucune dépendance (bibliothèque standard).
 
@@ -56,24 +56,24 @@ def one_call(url: str, model: str, key: str, prompt: str, max_tokens: int, timeo
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--url", required=True, help="URL de base en /v1")
-    ap.add_argument("--model", required=True, help="nom EXACT du modèle servi")
-    ap.add_argument("--key", default="", help="clé d'API (jamais affichée)")
+    ap.add_argument("--url", required=True, help="base URL ending in /v1")
+    ap.add_argument("--model", required=True, help="EXACT name of the served model")
+    ap.add_argument("--key", default="", help="API key (never displayed)")
     ap.add_argument("--calls", type=int, default=3)
-    ap.add_argument("--parallel", type=int, default=1, help="requêtes simultanées (le moteur d'ALERTE en émet 1 par exercice en cours, 2 exercices au plus)")
-    ap.add_argument("--prompt-tokens", type=int, default=3500, help="taille visée du prompt (un prompt d'agent ALERTE ≈ 3 000 à 4 000 jetons)")
-    ap.add_argument("--max-tokens", type=int, default=300, help="jetons générés au plus (une décision ≈ 200 à 400)")
+    ap.add_argument("--parallel", type=int, default=1, help="simultaneous requests (the ALERTE engine sends 1 per running exercise, 2 exercises at most)")
+    ap.add_argument("--prompt-tokens", type=int, default=3500, help="target prompt size (an ALERTE agent prompt ≈ 3,000 to 4,000 tokens)")
+    ap.add_argument("--max-tokens", type=int, default=300, help="maximum generated tokens (a decision ≈ 200 to 400)")
     ap.add_argument("--timeout", type=float, default=600)
-    ap.add_argument("--out", default="", help="écrire le rapport JSON (sans URL ni clé)")
+    ap.add_argument("--out", default="", help="write the JSON report (without URL or key)")
     a = ap.parse_args()
     prompt = build_prompt(a.prompt_tokens)
-    print(f"Mesure : {a.calls} appels, {a.parallel} en parallèle, prompt ≈ {a.prompt_tokens} jetons, ≤ {a.max_tokens} jetons générés")
-    print("Appel de chauffe (chargement du modèle, exclu des statistiques)…", flush=True)
+    print(f"Measurement: {a.calls} calls, {a.parallel} in parallel, prompt ≈ {a.prompt_tokens} tokens, ≤ {a.max_tokens} generated tokens")
+    print("Warm-up call (model loading, excluded from the statistics)…", flush=True)
     warm = one_call(a.url, a.model, a.key, "ping", 8, a.timeout)
     if not warm["ok"]:
-        print(f"ÉCHEC dès la chauffe : {warm['error']} (modèle absent ? nom exact : voir `ollama list` ou GET /v1/models)")
+        print(f"FAILED at warm-up: {warm['error']} (model missing? exact name: see `ollama list` or GET /v1/models)")
         return 1
-    print(f"  chauffe : {warm['s']:.1f} s")
+    print(f"  warm-up: {warm['s']:.1f} s")
     results: list[dict] = []
     lock = threading.Lock()
     todo = list(range(a.calls))
@@ -87,7 +87,7 @@ def main() -> int:
             r = one_call(a.url, a.model, a.key, prompt, a.max_tokens, a.timeout)
             with lock:
                 results.append(r)
-                print(f"  appel {len(results)}/{a.calls} : {r['s']:.1f} s" + ("" if r["ok"] else f" ÉCHEC {r['error']}"), flush=True)
+                print(f"  call {len(results)}/{a.calls}: {r['s']:.1f} s" + ("" if r["ok"] else f" FAILED {r['error']}"), flush=True)
 
     t0 = time.monotonic()
     threads = [threading.Thread(target=worker) for _ in range(max(1, a.parallel))]
@@ -96,25 +96,25 @@ def main() -> int:
     wall = time.monotonic() - t0
     ok = [r for r in results if r["ok"]]
     if not ok:
-        print("Aucun appel réussi.")
+        print("No call succeeded.")
         return 1
     secs = sorted(r["s"] for r in ok)
     rep = {"calls_ok": len(ok), "calls_failed": len(results) - len(ok), "parallel": a.parallel, "wall_s": round(wall, 1),
            "median_s": round(statistics.median(secs), 1), "max_s": round(secs[-1], 1),
            "prompt_tokens_median": int(statistics.median(r["in"] for r in ok)), "completion_tokens_median": int(statistics.median(r["out"] for r in ok)),
            "throughput_calls_per_min": round(len(ok) / wall * 60, 2)}
-    print("\nRésultat :")
+    print("\nResult:")
     for k, v in rep.items():
         print(f"  {k}: {v}")
     if rep["prompt_tokens_median"] < a.prompt_tokens * 0.6:
-        print(f"\nATTENTION : le serveur n'a compté que {rep['prompt_tokens_median']} jetons d'entrée pour ≈ {a.prompt_tokens} envoyés : "
-              "le prompt a probablement été TRONQUÉ (contexte trop petit : Ollama → OLLAMA_CONTEXT_LENGTH=8192).")
+        print(f"\nWARNING: the server counted only {rep['prompt_tokens_median']} input tokens for ≈ {a.prompt_tokens} sent: "
+              "the prompt was probably TRUNCATED (context too small: Ollama → OLLAMA_CONTEXT_LENGTH=8192).")
     est = rep["median_s"]
-    print(f"\nOrdre de grandeur (sans parallélisme) : un exercice de 150 appels ≈ {150 * est / 60:.0f} min ; de 300 appels ≈ {300 * est / 60:.0f} min.")
+    print(f"\nOrder of magnitude (no parallelism): a 150-call exercise ≈ {150 * est / 60:.0f} min; a 300-call exercise ≈ {300 * est / 60:.0f} min.")
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump({"model": a.model, **rep}, f, indent=2)
-        print(f"Rapport écrit : {a.out}")
+        print(f"Report written: {a.out}")
     return 0
 
 

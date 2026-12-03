@@ -40,13 +40,13 @@ class WeasyPrintRenderer:
 
     def render(self, html: str, base_url: str, *, identifier: bytes | None = None) -> bytes:
         if not self.available():  # pragma: no cover
-            raise RendererUnavailable("weasyprint non installé")
+            raise RendererUnavailable("weasyprint not installed")
         import weasyprint
 
         opts: dict[str, Any] = {"pdf_identifier": identifier} if identifier else {}
         pdf = weasyprint.HTML(string=html, base_url=base_url).write_pdf(**opts)
         if not pdf:  # pragma: no cover
-            raise RuntimeError("le moteur PDF n'a produit aucun octet")
+            raise RuntimeError("the PDF engine produced no output")
         return pdf
 
 
@@ -145,9 +145,9 @@ def get_pdf_renderer(preferred: str | None = None) -> PdfRenderer:
                 return w
             except Exception:  # noqa: BLE001
                 if preferred == "weasyprint":
-                    raise RendererUnavailable("WeasyPrint installé mais inutilisable (bibliothèques système manquantes)") from None
+                    raise RendererUnavailable("WeasyPrint installed but unusable (missing system libraries)") from None
         elif preferred == "weasyprint":
-            raise RendererUnavailable("weasyprint non installé")
+            raise RendererUnavailable("weasyprint not installed")
     return BasicPdfRenderer()
 
 

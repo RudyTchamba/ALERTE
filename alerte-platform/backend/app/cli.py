@@ -80,21 +80,21 @@ def workspace_id(ctx: AppContext, wanted: str | None) -> str:
         rows = list(s.scalars(select(Workspace)))
     if wanted:
         if not any(w.id == wanted for w in rows):
-            raise S.SourceError(f"espace de travail introuvable : {wanted}", "cli.workspace_unknown")
+            raise S.SourceError(f"workspace not found: {wanted}", "cli.workspace_unknown")
         return wanted
     if len(rows) == 1:
         return rows[0].id
     if not rows:
-        raise S.SourceError("aucun espace de travail : créez-en un (`workspace create --name …`)", "cli.no_workspace")
-    raise S.SourceError("plusieurs espaces de travail : précisez --workspace <ID> (" + ", ".join(f"{w.id}={w.name}" for w in rows) + ")",
+        raise S.SourceError("no workspace: create one (`workspace create --name …`)", "cli.no_workspace")
+    raise S.SourceError("several workspaces: specify --workspace <ID> (" + ", ".join(f"{w.id}={w.name}" for w in rows) + ")",
                         "cli.workspace_ambiguous")
 
 
 def scope_args(p: argparse.ArgumentParser) -> None:
-    g = p.add_argument_group("périmètre (obligatoire)")
-    g.add_argument("--country", help="code du pays ou de la base (ex. CM, AE, GL, ITU) : doit désigner UNE base")
-    g.add_argument("--kb-id", help="identifiant d'une base de connaissances")
-    p.add_argument("--workspace", help="identifiant de l'espace de travail (si plusieurs)")
+    g = p.add_argument_group("scope (required)")
+    g.add_argument("--country", help="country or knowledge base code (e.g. CM, AE, GL, ITU): must designate ONE base")
+    g.add_argument("--kb-id", help="knowledge base identifier")
+    p.add_argument("--workspace", help="workspace identifier (if there are several)")
 
 
 def _resolve(ctx: AppContext, a: argparse.Namespace) -> tuple[str, str]:
@@ -114,7 +114,7 @@ def cmd_workspace_create(ctx: AppContext, a: argparse.Namespace) -> int:
     with session(ctx) as s:
         ws, token = ws_service.create_workspace(s, a.name, None)
         s.commit()
-        print(f"espace créé : {ws.id} ({ws.name})\njeton propriétaire (affiché une seule fois) : {token}")
+        print(f"workspace created: {ws.id} ({ws.name})\nowner token (shown only once): {token}")
     return 0
 
 
@@ -129,7 +129,7 @@ def cmd_workspace_new_token(ctx: AppContext, a: argparse.Namespace) -> int:
         plain, row = ws_service.create_token(s, Principal(workspace_id=ws, role="owner", token_id="-"),
                                              TokenCreate(role=a.role, label=a.label, expires_in_hours=a.expires_in_hours))
         s.commit()
-        print(f"nouveau jeton « {a.role} » pour l'espace {ws} (étiquette : {row.label}) — affiché une seule fois :\n{plain}")
+        print(f"new '{a.role}' token for workspace {ws} (label: {row.label}) — shown only once:\n{plain}")
     return 0
 
 
@@ -140,7 +140,7 @@ def cmd_kb_create(ctx: AppContext, a: argparse.Namespace) -> int:
         kb = kbops.create_kb(rt, s, ws, code=a.code, name=a.name, kind=a.kind, scope_kind=a.scope_kind, domain=a.domain,
                              languages=a.language or [], description=a.description)
         s.commit()
-        print(f"base créée : {kb.id} code={kb.code} périmètre={kb.scope_kind} dossier=blobs/knowledge_sources/{PL.kb_scope(kb)}")
+        print(f"knowledge base created: {kb.id} code={kb.code} scope={kb.scope_kind} folder=blobs/knowledge_sources/{PL.kb_scope(kb)}")
     return 0
 
 
@@ -150,9 +150,9 @@ def cmd_kb_list(ctx: AppContext, a: argparse.Namespace) -> int:
     with session(ctx) as s:
         for kb in s.scalars(select(KnowledgeBase).where(KnowledgeBase.workspace_id == ws).order_by(KnowledgeBase.code)):
             st = BLD.kb_status(rt, s, kb)
-            print(f"{kb.code:8} {kb.id}  {st['scope_kind']:12} documents={st['documents']:3} prêts={st['documents_ready']:3} "
-                  f"en attente={st['documents_waiting']:3} échecs={st['documents_failed']:2} chunks={st['chunks']:5} "
-                  f"vecteurs={st['embeddings']['embedded']}/{st['chunks']}  {st['general_status']}")
+            print(f"{kb.code:8} {kb.id}  {st['scope_kind']:12} documents={st['documents']:3} ready={st['documents_ready']:3} "
+                  f"waiting={st['documents_waiting']:3} failed={st['documents_failed']:2} chunks={st['chunks']:5} "
+                  f"vectors={st['embeddings']['embedded']}/{st['chunks']}  {st['general_status']}")
     return 0
 
 
@@ -161,15 +161,15 @@ def cmd_sources_migrate(ctx: AppContext, a: argparse.Namespace) -> int:
     for m in a.map:
         scope, _, folder = m.partition("=")
         if not folder:
-            raise S.SourceError(f"--map attend PÉRIMÈTRE=DOSSIER (ex. CM=../alerte/data/docs/CM), reçu : {m!r}", "cli.bad_map")
+            raise S.SourceError(f"--map expects SCOPE=FOLDER (e.g. CM=../alerte/data/docs/CM), got: {m!r}", "cli.bad_map")
         jobs.append((scope, Path(folder).expanduser(), a.source_kind, a.label or folder))
     rep = S.migrate(ctx.settings.sources_dir, jobs, dry_run=not a.apply)
     for it in rep.items:
         print(f"{it.decision:18} {it.scope:18} {it.migration_filename}  ->  {it.destination or it.duplicate_of}")
-    print(f"{'SIMULATION (rien écrit) — ajoutez --apply pour copier' if rep.dry_run else 'copie effectuée'} : {rep.counts()}")
+    print(f"{'DRY RUN (nothing written) — add --apply to copy' if rep.dry_run else 'copy done'} : {rep.counts()}")
     if a.apply and a.manifest:
         S.write_manifest(Path(a.manifest), rep)
-        print(f"provenance consignée dans {a.manifest}")
+        print(f"provenance recorded in {a.manifest}")
     return 0
 
 
@@ -190,8 +190,8 @@ def cmd_sources_list(ctx: AppContext, a: argparse.Namespace) -> int:
         kb = s.get(KnowledgeBase, kb_id)
         files = kbops.list_unregistered(ctx.services["knowledge"], s, kb)
     for f in files:
-        print(f"{f['path']}  ({f['bytes']} octets)")
-    print(f"{len(files)} fichier(s) sans enregistrement documentaire dans le dossier de {PL.kb_scope(kb)}")
+        print(f"{f['path']}  ({f['bytes']} bytes)")
+    print(f"{len(files)} file(s) with no document record in the folder of {PL.kb_scope(kb)}")
     return 0
 
 
@@ -226,13 +226,13 @@ def cmd_adopt(ctx: AppContext, a: argparse.Namespace) -> int:
                 dl = man[sha].get("download_name") if sha in man else None
                 doc, ver = kbops.adopt_file(rt, s, kb, rel, dict(meta), provenance=prov, download_name=dl)
                 s.commit()  # reste à l'état « uploaded » : la construction (ou `process`) le traitera
-                print(f"enregistré  {rel}  -> document {doc.code} ({doc.id})")
+                print(f"registered  {rel}  -> document {doc.code} ({doc.id})")
                 n_ok += 1
             except AppError as exc:
                 s.rollback()
-                print(f"REFUSÉ      {rel} : {exc.code} — {exc}")
+                print(f"REFUSED     {rel} : {exc.code} — {exc}")
                 n_err += 1
-    print(f"{n_ok} enregistré(s), {n_err} refusé(s) ; traitement : `process --{'country' if a.country else 'kb-id'} … ` ou `build`")
+    print(f"{n_ok} registered, {n_err} refused; to process: `process --{'country' if a.country else 'kb-id'} … ` or `build`")
     return 0 if not n_err else 1
 
 
@@ -249,8 +249,8 @@ def cmd_curate(ctx: AppContext, a: argparse.Namespace) -> int:
     for r in res:
         counts[r["result"]] = counts.get(r["result"], 0) + 1
         if r["result"] != "applied":
-            print(f"non appliqué : {r['code']} ({r['result']})")
-    print(f"curation appliquée à la base : {counts}")
+            print(f"not applied: {r['code']} ({r['result']})")
+    print(f"curation applied to the knowledge base: {counts}")
     return 0 if set(counts) <= {"applied"} else 1
 
 
@@ -269,15 +269,15 @@ def cmd_import(ctx: AppContext, a: argparse.Namespace) -> int:
                 doc, ver = kbops.create_document(s, ws, kb, sha, size, path.name, dict(meta), storage_path=rel)
                 s.commit()
                 ids.append(ver.id)
-                print(f"importé     {path.name}  -> {rel}  (document {doc.code}, {doc.id})")
+                print(f"imported     {path.name}  -> {rel}  (document {doc.code}, {doc.id})")
         except (AppError, OSError) as exc:
             bad += 1
-            print(f"REFUSÉ      {path.name} : {getattr(exc, 'code', 'io')} — {exc}")
+            print(f"REFUSED     {path.name} : {getattr(exc, 'code', 'io')} — {exc}")
     if not a.no_process:
         from .knowledge.ingest import ingest_version
         for vid in ids:
             r = ingest_version(rt, ConsoleJob(), vid, embed=False)
-            print(f"traité      {vid}  état={r['status']} chunks={r['chunks']}")
+            print(f"processed   {vid}  state={r['status']} chunks={r['chunks']}")
     return 0 if not bad else 1
 
 
@@ -291,7 +291,7 @@ def cmd_status(ctx: AppContext, a: argparse.Namespace) -> int:
             names = {d.id: d.code for d in s.scalars(select(Document).where(Document.kb_id == kb_id))}
             for v in PL.latest_versions(s, kb_id):
                 err = f"  ! {v.processing_error}" if v.processing_error else ""
-                print(f"{names.get(v.document_id, '?'):12} {v.processing_state:14} v{v.version_no} {v.storage_path or '(ancien stockage)'}{err}")
+                print(f"{names.get(v.document_id, '?'):12} {v.processing_state:14} v{v.version_no} {v.storage_path or '(legacy storage)'}{err}")
     return 0
 
 
@@ -309,12 +309,12 @@ def cmd_process(ctx: AppContext, a: argparse.Namespace) -> int:
                 last = s.scalar(select(DocumentVersion).where(DocumentVersion.document_id == a.document)
                                 .order_by(DocumentVersion.version_no.desc()).limit(1))
                 if d is None or d.workspace_id != ws or last is None:
-                    raise S.SourceError("document introuvable", "cli.document_unknown")
+                    raise S.SourceError("document not found", "cli.document_unknown")
                 vid = last.id  # dernière version, même si le document n'a jamais été traité
             PL.prepare_reprocess(s, ws, vid)
             s.commit()
         r = ingest_version(rt, ConsoleJob(), vid, embed=False)
-        print(f"état={r['status']} chunks={r['chunks']} pages à relire={r['pages_to_review']}")
+        print(f"state={r['status']} chunks={r['chunks']} pages to review={r['pages_to_review']}")
         return 0
     ws, kb_id = _resolve(ctx, a)
     rep = BLD.build_kb(rt, ConsoleJob(), kb_id, steps=("process",))
@@ -335,16 +335,16 @@ def cmd_retry(ctx: AppContext, a: argparse.Namespace) -> int:
             s.commit()
         try:
             r = ingest_version(rt, ConsoleJob(quiet=True), vid, embed=False)
-            print(f"relancé     {name}  état={r['status']} chunks={r['chunks']}")
+            print(f"retried     {name}  state={r['status']} chunks={r['chunks']}")
         except Exception as exc:  # noqa: BLE001
-            print(f"ÉCHEC       {name} : {str(exc)[:200]}")
-    print(f"{len(failed)} document(s) relancé(s)")
+            print(f"FAILED      {name} : {str(exc)[:200]}")
+    print(f"{len(failed)} document(s) retried")
     return 0
 
 
 def cmd_recover(ctx: AppContext, a: argparse.Namespace) -> int:
     n = PL.recover_interrupted(ctx.session_factory)
-    print(f"{n} version(s) interrompue(s) marquée(s) failed (relançables avec `retry`)")
+    print(f"{n} interrupted version(s) marked failed (can be retried with `retry`)")
     return 0
 
 
@@ -383,104 +383,104 @@ def cmd_publish(ctx: AppContext, a: argparse.Namespace) -> int:
     with session(ctx) as s:
         kv = kbops.publish_kb(s, ws, kb_id, a.note)
         s.commit()
-        print(f"version {kv.version_no} publiée (manifeste {kv.manifest_sha256[:12]}…)")
+        print(f"version {kv.version_no} published (manifest {kv.manifest_sha256[:12]}…)")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="python -m app.cli", description="ALERTE CLI: calls the backend services directly (no HTTP request, no server).")
     top = p.add_subparsers(dest="group", required=True)
 
-    w = top.add_parser("workspace", help="espaces de travail").add_subparsers(dest="cmd", required=True)
-    wc = w.add_parser("create", help="crée un espace de travail (affiche le jeton propriétaire une seule fois)")
+    w = top.add_parser("workspace", help="workspaces").add_subparsers(dest="cmd", required=True)
+    wc = w.add_parser("create", help="creates a workspace (shows the owner token only once)")
     wc.add_argument("--name", required=True)
     wc.set_defaults(fn=cmd_workspace_create)
-    wt = w.add_parser("new-token", help="émettre un nouveau jeton pour un espace existant (jeton propriétaire perdu)")
+    wt = w.add_parser("new-token", help="issues a new token for an existing workspace (owner token lost)")
     wt.add_argument("--role", default="owner", choices=["owner", "facilitator", "player", "observer", "auditor"])
-    wt.add_argument("--label", default="Jeton de secours (CLI)")
+    wt.add_argument("--label", default="Emergency token (CLI)")
     wt.add_argument("--expires-in-hours", type=int, default=None)
-    wt.add_argument("--workspace", help="identifiant de l'espace (si plusieurs)")
+    wt.add_argument("--workspace", help="workspace identifier (if there are several)")
     wt.set_defaults(fn=cmd_workspace_new_token)
 
-    k = top.add_parser("knowledge", help="documents et bases de connaissances").add_subparsers(dest="cmd", required=True)
-    c = k.add_parser("kb-create", help="crée une base ; son dossier de sources est blobs/knowledge_sources/<code>")
+    k = top.add_parser("knowledge", help="documents and knowledge bases").add_subparsers(dest="cmd", required=True)
+    c = k.add_parser("kb-create", help="creates a knowledge base; its sources folder is blobs/knowledge_sources/<code>")
     c.add_argument("--code", required=True)
     c.add_argument("--name", required=True)
     c.add_argument("--kind", default="national", choices=["national", "global_practices", "scenario", "prior_reports", "mixed"])
-    c.add_argument("--scope-kind", choices=["country", "global", "organization"], help="pays, base globale ou organisation (ITU)")
+    c.add_argument("--scope-kind", choices=["country", "global", "organization"], help="country, global base or organization (ITU)")
     c.add_argument("--domain")
     c.add_argument("--language", action="append")
     c.add_argument("--description")
     c.add_argument("--workspace")
     c.set_defaults(fn=cmd_kb_create)
-    ls = k.add_parser("kb-list", help="liste les bases et leur état")
+    ls = k.add_parser("kb-list", help="lists the knowledge bases and their status")
     ls.add_argument("--workspace")
     ls.set_defaults(fn=cmd_kb_list)
 
-    m = k.add_parser("sources-migrate", help="copie NON destructive de PDF vers blobs/knowledge_sources (simulation par défaut)")
-    m.add_argument("--map", action="append", required=True, metavar="PÉRIMÈTRE=DOSSIER",
-                   help="ex. CM=../alerte/data/docs/CM ; organisations : organizations/ITU=…/ITU (répétable)")
+    m = k.add_parser("sources-migrate", help="NON-destructive copy of PDFs into blobs/knowledge_sources (dry run by default)")
+    m.add_argument("--map", action="append", required=True, metavar="SCOPE=FOLDER",
+                   help="e.g. CM=../alerte/data/docs/CM; organizations: organizations/ITU=…/ITU (repeatable)")
     m.add_argument("--source-kind", default="legacy_project", choices=["legacy_project", "platform_existing", "upload"])
-    m.add_argument("--label", help="libellé du dossier de départ (provenance)")
-    m.add_argument("--apply", action="store_true", help="copier réellement (sinon simulation)")
-    m.add_argument("--manifest", help="fichier JSONL où consigner la provenance (avec --apply)")
+    m.add_argument("--label", help="label of the starting folder (provenance)")
+    m.add_argument("--apply", action="store_true", help="actually copy (otherwise dry run)")
+    m.add_argument("--manifest", help="JSONL file where provenance is recorded (with --apply)")
     m.set_defaults(fn=cmd_sources_migrate)
 
-    for name, fn, hlp in (("sources-list", cmd_sources_list, "fichiers du dossier du périmètre sans enregistrement"),
-                          ("sources-verify", cmd_sources_verify, "présence et SHA-256 des fichiers enregistrés"),
-                          ("status", cmd_status, "état de la base (documents par état, chunks, vecteurs, index, version)"),
-                          ("check", cmd_check, "cohérence documents/fichiers/chunks/FTS/vecteurs"),
-                          ("index", cmd_index, "reconstruit l'index lexical de CETTE base (atomique)"),
-                          ("retry", cmd_retry, "relance les documents en échec de CETTE base")):
+    for name, fn, hlp in (("sources-list", cmd_sources_list, "files in the scope folder with no record"),
+                          ("sources-verify", cmd_sources_verify, "presence and SHA-256 of the registered files"),
+                          ("status", cmd_status, "knowledge base status (documents by state, chunks, vectors, index, version)"),
+                          ("check", cmd_check, "consistency of documents/files/chunks/FTS/vectors"),
+                          ("index", cmd_index, "rebuilds the lexical index of THIS base (atomic)"),
+                          ("retry", cmd_retry, "retries the failed documents of THIS base")):
         sp = k.add_parser(name, help=hlp)
         scope_args(sp)
         if name == "status":
-            sp.add_argument("--documents", action="store_true", help="liste aussi l'état de chaque document")
+            sp.add_argument("--documents", action="store_true", help="also lists the status of each document")
         sp.set_defaults(fn=fn)
 
-    ad = k.add_parser("adopt", help="enregistre les fichiers déjà présents dans le dossier du périmètre (sans copie)")
+    ad = k.add_parser("adopt", help="registers the files already present in the scope folder (no copy)")
     scope_args(ad)
-    ad.add_argument("--file", action="append", help="limiter à ces fichiers (nom ou chemin relatif)")
-    ad.add_argument("--manifest", help="manifeste de migration (JSONL) pour reporter la provenance")
-    ad.add_argument("--meta", action="append", metavar="CLÉ=VALEUR", help="métadonnée commune (language, doc_type, jurisdiction, redistribution…)")
+    ad.add_argument("--file", action="append", help="limit to these files (name or relative path)")
+    ad.add_argument("--manifest", help="migration manifest (JSONL) to carry the provenance over")
+    ad.add_argument("--meta", action="append", metavar="KEY=VALUE", help="common metadata (language, doc_type, jurisdiction, redistribution…)")
     ad.set_defaults(fn=cmd_adopt)
 
-    cu = k.add_parser("curate", help="applique un registre de curation (métadonnées validées) aux documents de CETTE base")
+    cu = k.add_parser("curate", help="applies a curation register (validated metadata) to the documents of THIS base")
     scope_args(cu)
-    cu.add_argument("--curation", required=True, help="registre JSON (ex. knowledge_bases/curation/documents.curation.json)")
-    cu.add_argument("--manifest", required=True, help="manifeste de migration JSONL (lien fichier → SHA-256)")
+    cu.add_argument("--curation", required=True, help="JSON register (e.g. knowledge_bases/curation/documents.curation.json)")
+    cu.add_argument("--manifest", required=True, help="JSONL migration manifest (file → SHA-256 link)")
     cu.set_defaults(fn=cmd_curate)
 
-    im = k.add_parser("import", help="importe un ou plusieurs fichiers (chacun = un document indépendant)")
+    im = k.add_parser("import", help="imports one or more files (each one is an independent document)")
     scope_args(im)
     im.add_argument("files", nargs="+")
-    im.add_argument("--meta", action="append", metavar="CLÉ=VALEUR")
-    im.add_argument("--no-process", action="store_true", help="enregistre sans lancer le traitement")
+    im.add_argument("--meta", action="append", metavar="KEY=VALUE")
+    im.add_argument("--no-process", action="store_true", help="registers without starting processing")
     im.set_defaults(fn=cmd_import)
 
-    pr = k.add_parser("process", help="traite UN document (--document/--version), ou les documents en attente d'une base")
+    pr = k.add_parser("process", help="processes ONE document (--document/--version), or the pending documents of a base")
     scope_args(pr)
     pr.add_argument("--document")
     pr.add_argument("--version")
     pr.set_defaults(fn=cmd_process)
 
-    rc = k.add_parser("recover", help="marque failed les versions restées « en cours » après un arrêt")
+    rc = k.add_parser("recover", help="marks as failed the versions left 'in progress' after a stop")
     rc.set_defaults(fn=cmd_recover)
 
-    em = k.add_parser("embed", help="calcule les embeddings MANQUANTS de cette base")
+    em = k.add_parser("embed", help="computes the MISSING embeddings of this base")
     scope_args(em)
-    em.add_argument("--reembed", action="store_true", help="nouveau modèle : ancien index conservé jusqu'à la bascule")
+    em.add_argument("--reembed", action="store_true", help="new model: old index kept until the switch-over")
     em.set_defaults(fn=cmd_embed)
 
-    bd = k.add_parser("build", help="construit UNE base (documents en attente, embeddings, index, contrôle)")
+    bd = k.add_parser("build", help="builds ONE base (pending documents, embeddings, index, check)")
     scope_args(bd)
-    bd.add_argument("--steps", default="process,embed,index", help="parmi process,embed,index,check")
+    bd.add_argument("--steps", default="process,embed,index", help="among process,embed,index,check")
     bd.add_argument("--reembed", action="store_true")
-    bd.add_argument("--publish", action="store_true", help="publie une version si tout est cohérent")
+    bd.add_argument("--publish", action="store_true", help="publishes a version if everything is consistent")
     bd.add_argument("--note")
     bd.set_defaults(fn=cmd_build)
 
-    pu = k.add_parser("publish", help="publie une version de CETTE base")
+    pu = k.add_parser("publish", help="publishes a version of THIS base")
     scope_args(pu)
     pu.add_argument("--note")
     pu.set_defaults(fn=cmd_publish)
@@ -492,10 +492,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return a.fn(make_ctx(), a)
     except (S.SourceError, AppError) as exc:
-        print(f"REFUS : {exc}", file=sys.stderr)
+        print(f"REFUSED: {exc}", file=sys.stderr)
         return EXIT_REFUSED
     except KeyboardInterrupt:
-        print("interrompu : les documents en cours seront marqués failed et relançables (`retry`)", file=sys.stderr)
+        print("interrupted: documents being processed will be marked failed and can be retried (`retry`)", file=sys.stderr)
         return 130
 
 

@@ -53,9 +53,9 @@ def test_request_body_is_sent_but_only_whitelisted_fields():
     assert body["chat_template_kwargs"] == {"enable_thinking": False} and body["model"] == "m"
     assert "chat_template_kwargs" not in OpenAICompatProvider("http://h:8000/v1", "m")._payload("plain", [], None, 0.0, 16)
     import pytest
-    with pytest.raises(ValueError, match="non autorisé"):
+    with pytest.raises(ValueError, match="not allowed"):
         validate_request_body({"model": "autre", "stream": True})  # jamais de champ arbitraire (le nom du modèle ne se change pas ici)
-    with pytest.raises(ValueError, match="type attendu"):
+    with pytest.raises(ValueError, match="expected type"):
         validate_request_body({"chat_template_kwargs": "x"})
     assert validate_request_body(None) == {}
 

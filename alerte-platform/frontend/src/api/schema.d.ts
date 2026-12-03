@@ -3858,6 +3858,24 @@ export interface components {
             top_hits: unknown[];
             /** Verdict */
             verdict: string;
+            /** Effective Verdict */
+            effective_verdict?: string | null;
+            /**
+             * Legacy
+             * @default false
+             */
+            legacy?: boolean;
+            /** Neg Version */
+            neg_version?: string | null;
+            /**
+             * Reasons
+             * @default []
+             */
+            reasons?: unknown[];
+            /** Measures */
+            measures?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Run At
              * Format: date-time
@@ -3868,6 +3886,11 @@ export interface components {
              * @default
              */
             statement?: string;
+            /**
+             * Statement En
+             * @default
+             */
+            statement_en?: string;
         };
         /** OrderIn */
         OrderIn: {
