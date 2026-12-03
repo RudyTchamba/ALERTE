@@ -27,6 +27,10 @@ def finalize(c: GapCandidate) -> None:
         if c.needs_negative_search and c.neg_status == "unavailable":
             basis = _weaker(basis, "inferred")
             c.note("negative search not run: absence not documented")
+        elif c.needs_negative_search and c.neg_verdict in ("inconclusive", "weak_hit"):
+            basis = _weaker(basis, "inferred")                       # une absence non testée de façon fiable n'est pas documentée
+            c.note("negative search inconclusive: absence not documented" if c.neg_verdict == "inconclusive"
+                   else "possibly relevant passage found in the corpus: absence not documented")
         if c.corpus_documents == 0 or (c.coverage is not None and c.coverage < 1.0):
             basis = _weaker(basis, "inferred")                       # absence dans un corpus incomplet ≠ preuve
             c.note("incomplete document coverage: absence is not proof of non-existence")

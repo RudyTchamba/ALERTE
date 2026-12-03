@@ -106,6 +106,10 @@ def test_full_chain_with_real_modules(client, app, owner):
     assert not [e for e in events if e["type"] in ("ERROR", "SCOPE_VIOLATION")], "erreur ou violation de portée"
     checks = [c for e in events if e["type"] == "CITATION_CHECK" for c in e["payload"]["citations"]]
     assert checks and all(c["pass"] for c in checks), checks  # citations vérifiées contre les VRAIS chunks
+    # D1 : le vrai ledger conserve, pour chaque contrôle, la liste ORDONNÉE de ce que le prompt a réellement présenté (rang 1 d'abord)
+    shown = [e["payload"]["presented"] for e in events if e["type"] == "CITATION_CHECK"]
+    assert shown and all(isinstance(p, list) and p and p[0]["rank"] == 1 for p in shown), shown
+    assert all(e["payload"]["prompt_version"] == "agent-prompt-v5" for e in events if e["type"] == "CITATION_CHECK")
     assert {"SNAPSHOT", "INJECT", "DECISION", "RETRIEVAL"} <= types, types
     assert ok(client.get(f"{API}/exercises/{ex}/decisions", headers=aud))
 

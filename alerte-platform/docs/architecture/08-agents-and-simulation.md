@@ -122,16 +122,22 @@ sequenceDiagram
 
 ## 8.5 Citation check (deterministic)
 
-Input: `decision`, `retrieval_set(seat, inject)` (chunks returned to the seat for this inject), `scope(seat)`. For each element of `legal_basis`:
+Input: `decision`, `retrieval_set(seat, inject)` (chunks the search engine returned during this activation), `presented_text` (`{chunk_id: visible text}` of the passages actually **shown to the model in the prompt of the step that produced the decision**) and `scope(seat)`. For each element of `legal_basis`:
 
-| # | Check | Fails if |
+| # | Check | Fails if (`reason`) |
 |---|---|---|
-| 1 | The `chunk_id` exists | unknown |
-| 2 | The chunk belongs to the seat's `scope` | outside rights (defence in depth) |
-| 3 | The chunk appears in the `retrieval_set` of this activation | not retrieved |
-| 4 | Cited `article` = `chunk.article` (normalised comparison); `null` allowed only if the chunk has no article; **the value "to confirm" is refused** | inconsistent |
-| 5 | `quote` (normalised: NFC, case, spaces, punctuation) is a **substring** of the chunk's normalised text, length ≥ 20 characters | not found or too short |
-| 6 | The chunk's document is not `validity=replaced` (except in a historical exercise) | replaced text |
+| 1 | The `chunk_id` exists | unknown (`unknown_chunk`) |
+| 2 | The chunk belongs to the seat's `scope` | outside rights (`out_of_scope`, defence in depth) |
+| 3 | The chunk appears in the `retrieval_set` of this activation | not retrieved (`not_in_retrieval_set`) |
+| 4 | The chunk is **presented** in the prompt that produced the decision | retrieved but not shown (`retrieved_not_presented`) |
+| 5 | Cited `article` = `chunk.article` (normalised comparison); `null` allowed only if the chunk has no article; **the value "to confirm" is refused** | inconsistent (`article_mismatch`, `article_to_confirm`) |
+| 6 | `quote` (normalised: NFC, case, spaces, punctuation) is a **substring** of the chunk's normalised text, length ≥ 20 characters, prose rather than figures | not found, too short or not prose (`quote_not_in_chunk`, `quote_too_short`, `quote_not_prose`) |
+| 7 | `quote` is also a substring of the **visible** text (a block can be truncated: `shown_chars` < `total_chars`) | true in the document but beyond the displayed excerpt (`quote_not_in_presented_text`) |
+| 8 | The chunk's document is not `validity=replaced` (except in a historical exercise) | replaced text (`document_replaced`) |
+
+**Retrieved ≠ presented ≠ citable.** The prompt is rebuilt at every step and the model has no memory of earlier steps, so a passage seen at step *n-1* but absent from the prompt of step *n* is not citable at step *n*. A citation retry re-sends the same prompt and therefore the same presented set. Checks 4 and 7 apply to agent decisions and to the legal adviser (against the context **of the adviser's own call**); human submissions, which are not produced by a prompt, keep checks 1-3, 5, 6 and 8. A passage the adviser saw does **not** become a passage the agent saw: only the passages whose adviser citation was verified are presented to the agent, as a separate "legal adviser" group.
+
+**What the prompt presents** (`agents/prompt.py`, `select_results`): each search keeps its own ranking (rank 1 = best); a passage returned by several searches appears once, at its best rank (`also` records its other positions, e.g. `S1#5`); the guaranteed set is rank 1 of the four most recent searches, rank 2 of the two most recent, and one verified adviser source; the rest follows rank-major order, with a strict cap of seven distinct blocks. Block length is capped by prompt level (900 / 550 / 400 / 300 characters); the 4,000-token estimate is never raised. When the guaranteed set does not fit even at the lowest level, the oldest guaranteed blocks are removed deterministically and recorded (`removed_guaranteed`); when the fixed sections alone exceed the budget the prompt is flagged `prompt_over_budget` and an `ERROR` is written. The `CITATION_CHECK` event records `presented` (ordered list of `{chunk_id, search, rank, shown_chars, total_chars, also, source}`), `prompt_version`, `prompt_level`, `prompt_over_budget` and `removed_guaranteed`. `RETRIEVAL` keeps its meaning (what the engine returned) and is **not** evidence that a result was shown.
 
 Result per citation: `pass | fail` + reason. Rules: 1 retry with the reason; if the failure persists → the decision is recorded with `status=not_verified` (red, visible, counted in T2) — **never deleted**. The same `CitationChecker` serves the adviser's answers and human submissions. T2 = `pass` citations / total citations.
 

@@ -28,7 +28,17 @@ from ..core.db import session_scope
 from ..core.ids import new_id
 from . import envelope as env
 from .citations import check_citations
-from .prompt import build_legal_messages, build_messages
+from .prompt import (
+    LEGAL_PROMPT_VERSION,
+    PROMPT_VERSION,
+    TOKEN_BUDGET,
+    PromptBuild,
+    SearchView,
+    build_legal_prompt,
+    build_prompt_messages,
+    estimate_tokens,
+    pending_request_ids,
+)
 from .providers import ProviderUnavailable, provider_for, request_bytes, sanitize_endpoint  # noqa: F401
 
 CLOSING = "For exercise purposes only; confirm with a qualified lawyer."
@@ -82,9 +92,14 @@ class _Run:
         self.ctx = ctx
         self.events: list[ToolEvent] = []
         self.messages: list[PostedMessage] = []
-        self.retrieved: dict[str, dict[str, Any]] = {}
+        self.retrieved: dict[str, dict[str, Any]] = {}  # TOUT ce que le moteur a renvoyé (≠ ce qui a été présenté au modèle)
+        self.search_log: list[SearchView] = []          # recherches de l'activation, dans l'ordre, chacune avec son classement
+        self.legal_sources: list[dict[str, Any]] = []   # passages dont le conseiller a vu ET vérifié la citation (présentés à l'agent)
+        self.seq = 0                                    # ordre chronologique des recherches et des appels au conseiller
+        self.build: PromptBuild | None = None           # prompt du pas courant : ce qu'il présente fait foi pour les citations
+        self.over_budget_reported = False
         self.notes: list[str] = []
-        self.search_cache: dict[str, list[str]] = {}
+        self.search_cache: dict[str, int] = {}          # requête normalisée -> numéro de la recherche
         self.searches = 0
         self.legals = 0
         self.calls = 0
@@ -242,12 +257,26 @@ class AgentRuntime:
                                 status=status, author=author)
 
     def _check(self, run: _Run, did: str, dec: env.Decision) -> list[Any]:
+        """Contrôle des citations d'une décision. Deux ensembles distincts : `retrieved` (tout ce que le moteur a renvoyé) et ce qui est
+        PRÉSENTÉ dans le prompt du pas qui produit la décision (`run.build`). Une relance de citation réutilise le même prompt : même ensemble."""
+        build = run.build
         with self._session() as s:
             res = check_citations(self._svc("knowledge"), s, [b.model_dump() for b in dec.legal_basis],
-                                  scope=run.ctx.scope, retrieval_set=set(run.retrieved))
+                                  scope=run.ctx.scope, retrieval_set=set(run.retrieved),
+                                  presented_text=build.shown_text if build is not None else {})
         run.ev("CITATION_CHECK", {"decision_id": did, "citations": [
-            {"chunk_id": r.chunk_id, "pass": r.passed, "reason": r.reason} for r in res]}, "audit")
+            {"chunk_id": r.chunk_id, "pass": r.passed, "reason": r.reason} for r in res],
+            **self._presentation(build)}, "audit")
         return res
+
+    @staticmethod
+    def _presentation(build: PromptBuild | None) -> dict[str, Any]:
+        """Ce que le prompt a réellement présenté, pour le ledger (listes ordonnées sérialisables, jamais d'ensemble)."""
+        if build is None:
+            return {"presented": [], "prompt_version": PROMPT_VERSION, "prompt_level": None, "prompt_over_budget": False,
+                    "removed_guaranteed": []}
+        return {"presented": build.presented, "prompt_version": build.version, "prompt_level": build.level,
+                "prompt_over_budget": build.over_budget, "removed_guaranteed": build.removed_guaranteed}
 
     @staticmethod
     def _cite_hint(run: _Run, r: Any) -> str:
@@ -257,9 +286,15 @@ class AgentRuntime:
             art = hit.get("article")
             return (f'chunk {r.chunk_id}: set "article" to ' + (f'"{art}"' if art else "null")
                     + " (the article attribute of that retrieved_document).")
+        shown = ", ".join(run.build.presented_ids) if run.build is not None and run.build.presented_ids else "(none: call search_kb first)"
         if r.reason in ("unknown_chunk", "not_in_retrieval_set", "out_of_scope"):
-            ids = ", ".join(run.retrieved) or "(none: call search_kb first)"
-            return f"chunk {r.chunk_id or '(empty)'}: not a retrieved chunk_id. Use one of: {ids}."
+            return f"chunk {r.chunk_id or '(empty)'}: not a chunk_id shown in the search results. Use one of: {shown}."
+        if r.reason == "retrieved_not_presented":
+            return (f"chunk {r.chunk_id}: it was retrieved but is NOT shown in the search results of this prompt, so you cannot cite it. "
+                    f"Use one of: {shown}.")
+        if r.reason == "quote_not_in_presented_text":
+            return (f'chunk {r.chunk_id}: "quote" must be copied exactly from the VISIBLE text of that block (see its shown_chars and '
+                    "total_chars attributes); do not quote beyond the visible text.")
         if r.reason == "quote_not_prose":
             return (f"chunk {r.chunk_id}: the quote is figures or a table, not a sentence of legal text. Quote a sentence that states "
                     "the rule your action relies on, or use outcome no_legal_basis_found with legal_basis [].")
@@ -311,7 +346,7 @@ class AgentRuntime:
                                    ensure_ascii=False)
             msgs = base + [LLMMessage("assistant", submitted[:3000]),
                            LLMMessage("user", f"Citation check failed: {fails}.\n{hints}\nReply with a corrected decide action: "
-                                              "cite only chunks you retrieved, with exact quotes, or use outcome "
+                                              "cite only chunks shown in the search results above, with exact quotes, or use outcome "
                                               "no_legal_basis_found.")]
             try:
                 raw, pl = self._llm(run, msgs, env.envelope_schema(["decide"]), key + ":c", retried=True)
@@ -337,8 +372,8 @@ class AgentRuntime:
         nq = _norm_query(q)
         if nq in run.search_cache:
             run.search_closed = True
-            run.notes.append(f"search_kb({q!r}): duplicate query, results unchanged (ids: {', '.join(run.search_cache[nq])}). "
-                             "Do not repeat searches; decide or post now.")
+            run.notes.append(f"search_kb({q!r}): duplicate query, results unchanged (see Search {run.search_cache[nq]} in the search "
+                             "results above). Do not repeat searches; decide or post now.")
             run.tool_call("search_kb", args, act.rationale, True, "duplicate_query")
             return
         if run.searches >= limits["max_search_calls"]:
@@ -357,15 +392,19 @@ class AgentRuntime:
             run.notes.append("search_kb: search unavailable.")
             run.tool_call("search_kb", args, act.rationale, False, "search_unavailable")
             return
-        run.search_cache[nq] = [h["chunk_id"] for h in hits]
+        run.seq += 1
+        view = SearchView(index=len(run.search_log) + 1, query=q, hits=tuple(hits), seq=run.seq)
+        run.search_log.append(view)
+        run.search_cache[nq] = view.index
         for h in hits:
             run.retrieved[h["chunk_id"]] = h
         sig = {k: any(bool(h["signals"].get(k)) for h in hits) for k in ("lexical", "dense", "degraded")}
         run.ev("RETRIEVAL", {"query": q, "scope_hash": ctx.scope.scope_hash(), "results": [
             {"chunk_id": h["chunk_id"], "score": h["score"], "rank": i + 1} for i, h in enumerate(hits)],
             "signals": sig}, "seat")
-        run.notes.append(f"search_kb({q!r}): {len(hits)} result(s): {', '.join(h['chunk_id'] for h in hits) or 'none'}. "
-                         "They are shown in the search results below; repeating this exact query returns the same results.")
+        # Aucun identifiant ici : le prompt ne présente pas forcément tous les résultats (voir « ranks shown » de chaque recherche).
+        run.notes.append(f"search_kb({q!r}): {len(hits)} result(s) → see \"Search {view.index}\" in the search results above (only the "
+                         "passages printed there can be cited); repeating this exact query returns the same results.")
         run.tool_call("search_kb", args, act.rationale, True)
 
     def _do_legal(self, run: _Run, act: env.AskLegalAction) -> None:
@@ -384,10 +423,11 @@ class AgentRuntime:
                 hits = [_hit_dict(h) for h in self._svc("search").search(scope, act.question, k=5)]
             except Exception as exc:  # noqa: BLE001
                 run.error("search", clean(str(exc))[:300], "continue")
-            run.ev("RETRIEVAL", {"query": act.question, "scope_hash": scope.scope_hash(), "results": [
+            run.ev("RETRIEVAL", {"query": act.question, "source": "legal_adviser", "scope_hash": scope.scope_hash(), "results": [
                 {"chunk_id": h["chunk_id"], "score": h["score"], "rank": i + 1} for i, h in enumerate(hits)],
                 "signals": {k: any(bool(h["signals"].get(k)) for h in hits) for k in ("lexical", "dense", "degraded")}}, "seat")
-        msgs = build_legal_messages(act.question, hits, mission=(ctx.agent.get("legal_adviser") or {}).get("instructions", ""))
+        msgs, legal_presented, legal_shown = build_legal_prompt(
+            act.question, hits, mission=(ctx.agent.get("legal_adviser") or {}).get("instructions", ""))
         key = f"{ctx.step_key}:l{n}"
         raw, pl = self._llm(run, msgs, env.LEGAL_SCHEMA, key, retried=False, legal=True)
         ans, err = env.parse_legal(raw.text)
@@ -408,9 +448,13 @@ class AgentRuntime:
         all_cites = [c.model_dump() for cl in ans.what_the_texts_say for c in cl.cites] + \
                     [c.model_dump() for p in ans.what_others_do for c in p.cites]
         with self._session() as s:
-            results = check_citations(self._svc("knowledge"), s, all_cites, scope=scope, retrieval_set=ids)
+            # contrôlé contre le contexte réellement présenté AU CONSEILLER (pas celui de l'agent institutionnel)
+            results = check_citations(self._svc("knowledge"), s, all_cites, scope=scope, retrieval_set=ids,
+                                      presented_text=legal_shown)
         run.ev("CITATION_CHECK", {"answer_id": answer_id, "citations": [
-            {"chunk_id": r.chunk_id, "pass": r.passed, "reason": r.reason} for r in results]}, "audit")
+            {"chunk_id": r.chunk_id, "pass": r.passed, "reason": r.reason} for r in results],
+            "presented": legal_presented, "prompt_version": LEGAL_PROMPT_VERSION, "prompt_level": None, "prompt_over_budget": False,
+            "removed_guaranteed": []}, "audit")
         ok = {(r.chunk_id, r.quote) for r in results if r.passed}
 
         def verified(cites: list[env.LegalBasisItem]) -> bool:
@@ -420,9 +464,15 @@ class AgentRuntime:
         others = [p for p in ans.what_others_do if verified(p.cites)]
         removed = (len(ans.what_the_texts_say) - len(says)) + (len(ans.what_others_do) - len(others))
         to_check = list(ans.what_to_check) + ([f"{removed} claim(s) removed: citation could not be verified"] if removed else [])
+        run.seq += 1
         for r in results:
             if r.passed and r.chunk_id in {h["chunk_id"] for h in hits}:
-                run.retrieved.setdefault(r.chunk_id, next(h for h in hits if h["chunk_id"] == r.chunk_id))
+                hit = next(h for h in hits if h["chunk_id"] == r.chunk_id)
+                run.retrieved.setdefault(r.chunk_id, hit)
+                if r.chunk_id not in {x["chunk_id"] for x in run.legal_sources}:
+                    # le conseiller a vu ce passage et sa citation est vérifiée : il est PRÉSENTÉ à l'agent comme source distincte
+                    pos = next(i for i, h in enumerate(hits) if h["chunk_id"] == r.chunk_id)
+                    run.legal_sources.append({**hit, "rank": pos + 1, "seq": run.seq})
         lines = ["What the texts say:"] + [f"- {clean(c.claim)} " + " ".join(
             f"[{x.chunk_id}" + (f" art. {x.article}" if x.article else "") + "]" for x in c.cites) for c in says]
         lines += ["What the texts do not say (queries run: " + "; ".join([act.question[:120]]) + "):"] + \
@@ -510,13 +560,7 @@ class AgentRuntime:
     @staticmethod
     def pending_requests(ctx: SeatContext) -> list[str]:
         """Identifiants des REQUEST reçues dans la boîte privée de ce siège et auxquelles il n'a pas encore répondu."""
-        answered = {b.get("in_reply_to") for b in ctx.board if b.get("from") == ctx.seat_code and b.get("in_reply_to")}
-        out: list[str] = []
-        for i in ctx.inbox:
-            mid = i.get("msg_id")
-            if i.get("kind") == "board" and i.get("msg_type") == "REQUEST" and mid and mid not in answered and mid not in out:
-                out.append(str(mid))
-        return out
+        return pending_request_ids(ctx)
 
     def _loop(self, run: _Run, tools: list[str], limits: dict[str, int]) -> ActivationResult:
         ctx = run.ctx
@@ -543,7 +587,12 @@ class AgentRuntime:
                                  "institution will do, or why it cannot, within YOUR mandate. You will search and decide in the next steps.")
             if not allowed:
                 break
-            base = build_messages(ctx, retrieved=list(run.retrieved.values()), notes=run.notes, allowed_now=allowed)
+            base, run.build = build_prompt_messages(ctx, searches=run.search_log, legal_hits=run.legal_sources, notes=run.notes,
+                                                    allowed_now=allowed)
+            if run.build.over_budget and not run.over_budget_reported:
+                run.over_budget_reported = True  # explicite et traçable : jamais un appel hors budget en silence
+                run.error("prompt", f"prompt exceeds the {TOKEN_BUDGET}-token estimate even at the lowest level "
+                                    f"(~{estimate_tokens(run.build.text)} tokens)", "continue")
             key = f"{ctx.step_key}:s{step}"
             act, kind = self._ask(run, base, env.envelope_schema(allowed), key, allowed)
             if act is None:

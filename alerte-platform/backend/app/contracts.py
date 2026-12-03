@@ -44,6 +44,16 @@ class SearchScope:
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
+_LANG_ALIASES = {"fra": "fr", "fre": "fr", "eng": "en", "spa": "es", "ara": "ar", "por": "pt", "deu": "de", "ger": "de"}
+
+
+def normalize_language(code: str | None) -> str:
+    """Code de langue canonique : minuscules, sous-étiquette de région retirée (`FR`, `fr-FR`, `fra` → `fr`). Vide/`None` → `und`
+    (langue indéterminée, jamais confondue avec une langue réelle)."""
+    s = (code or "").strip().lower().replace("_", "-").split("-")[0]
+    return _LANG_ALIASES.get(s, s) or "und"
+
+
 @dataclass(frozen=True)
 class SearchFilters:
     """Ne peuvent que RESTREINDRE la portée."""

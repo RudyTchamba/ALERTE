@@ -32,7 +32,7 @@ In the code the 15 types are defined in `backend/app/audit/events.py`; the visib
 | `TOOL_CALL` | Agent action | `tool`, `args`, `rationale`, `result_ref`, `ok`, `error?` | seat |
 | `BOARD` | Message on the board | `msg_id`, `from`, `to`, `type`, `body`, `in_reply_to`, `reply_status` | board |
 | `DECISION` | Recorded decision | full decision (`outcome`, `legal_basis[]`, `confidence`, `options`, `gap_flags`, `rationale`, `status`) | public (depending on the exercise) |
-| `CITATION_CHECK` | Citation check | `decision_id\|answer_id`, per citation `{chunk_id, pass, reason}` | audit |
+| `CITATION_CHECK` | Citation check | `decision_id\|answer_id`, per citation `{chunk_id, pass, reason}`; for agent decisions and adviser answers also `presented[]` (ordered, what the prompt really showed), `prompt_version`, `prompt_level`, `prompt_over_budget`, `removed_guaranteed[]` | audit |
 | `GAP` | Candidate or signal | `origin` (`rule \| coordinator \| agent_hypothesis`), `gap_id?`, `signal`, `code`, `evidence_refs[]` | public for findings, audit for signals |
 | `HUMAN` | Action of a human | `task_id`, `kind` (`task_opened \| submitted \| expired`), `by` | seat/audit |
 | `FACILITATOR` | Facilitator command | `command`, `args` | audit |

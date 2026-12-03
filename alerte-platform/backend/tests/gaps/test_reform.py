@@ -81,6 +81,7 @@ def test_requires_facilitator_and_corpus(env):
     obs = env.token("observer")
     assert env.client.post(f"{API}/gaps/{gap['id']}/reform-drafts", headers=obs).status_code == 403
     env.search.docs.clear()
+    env.search.neighbours = False  # corpus réellement vide : aucun passage, même sans rapport
     env.ctx.services["reform_llm"] = Provider([])
     r = env.client.post(f"{API}/gaps/{gap['id']}/reform-drafts", headers=env.owner)
     assert r.status_code == 422 and r.json()["error"]["code"] == "reform.no_sources"

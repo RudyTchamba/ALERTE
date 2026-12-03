@@ -8,7 +8,7 @@
   {% if f.consequence %}<p><b>Consequence:</b> {{ f.consequence|bidi }}</p>{% endif %}
   {% if f.absence_statement %}<p class="absence"><b>Absence:</b> {{ f.absence_statement }}</p>{% endif %}
   {% for cav in f.caveats %}<p class="note">Caveat: {{ cav }}</p>{% endfor %}
-  {% for label, items in (("Sources", f.sources), ("Events, messages, decisions", f.trace), ("Counter-evidence", f.counter_evidence)) %}{% if items %}
+  {% for label, items in (("Sources", f.sources), ("Events, messages, decisions", f.trace), ("Counter-evidence", f.counter_evidence), ("Passages returned by the negative search (context, to review; not sources)", f.context_evidence)) %}{% if items %}
   <p><b>{{ label }}</b></p><ul>{% for e in items %}<li>[{{ e.kind }}] {{ e.ref|tojson_short }} — “{{ (e.excerpt or "")|bidi }}”</li>{% endfor %}</ul>{% endif %}{% endfor %}
 </div>
 {%- endmacro -%}

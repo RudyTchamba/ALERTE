@@ -151,6 +151,7 @@ class GapCandidate:
     # renseignés par l'engine / scoring
     neg_status: str = "pending"             # pending | ran | unavailable
     strong_hit: bool = False
+    neg_verdict: str | None = None          # strong_hit | weak_hit | no_hit | inconclusive | unavailable (None : pas de recherche)
     corpus_documents: int | None = None
     coverage: float | None = None
     artifact: bool = False

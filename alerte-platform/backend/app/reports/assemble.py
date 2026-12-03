@@ -1,7 +1,7 @@
 """Assemblage du contenu JSON structuré d'un rapport (doc 09 §9.10) : fonction PURE (aucun accès base/service).
 
-Principes : constats ≠ hypothèses ; « non évalué »/« non calculé » ≠ 0 ; toute absence est formulée « non trouvée dans le
-corpus K (couverture c %) » ; recommandations (plan) ≠ observations ; étiquette SANS IA / REJEU quand `ai_mode != ai`."""
+Principes : constats ≠ hypothèses ; « non évalué »/« non calculé » ≠ 0 ; tout résultat de recherche négative est formulé selon son état
+(« aucun passage pertinent retrouvé dans le corpus K », « non concluant », « indisponible »…), jamais comme une preuve d'inexistence ; recommandations (plan) ≠ observations ; étiquette SANS IA / REJEU quand `ai_mode != ai`."""
 from __future__ import annotations
 
 import datetime as dt
@@ -45,15 +45,37 @@ def pct(v: float | None) -> str:
     return "not provided" if v is None else f"{round(v * 100)}%"
 
 
+_NEG_ORDER = ("strong_hit", "weak_hit", "inconclusive", "unavailable", "no_hit")  # lecture la plus prudente d'abord
+_NEG_WORDING = {
+    "strong_hit": "relevant passage found in corpus K{scope}: counter-evidence to review",
+    "weak_hit": "possibly relevant passage found in corpus K{scope}: absence not established, human review required",
+    "inconclusive": "search in corpus K inconclusive{scope}: absence neither confirmed nor excluded",
+    "unavailable": "negative search unavailable: absence was not tested",
+    "no_hit": "no relevant passage retrieved in corpus K{scope}: a search result, not proof of non-existence",
+}
+
+
+def _effective_verdict(n: dict[str, Any]) -> str:
+    """Un résultat SANS version de recherche négative (ligne historique, moteur d'avant D2) n'est jamais lu comme une absence établie."""
+    legacy = n.get("legacy") if "legacy" in n else n.get("neg_version") is None
+    return n.get("effective_verdict") or ("inconclusive" if legacy else (n.get("verdict") or "inconclusive"))
+
+
 def absence_statement(g: dict[str, Any]) -> str | None:
-    """« non trouvée dans le corpus K (couverture c %) » — avec réserve si le registre n'est pas entièrement revu."""
+    """Formulation PRUDENTE du résultat de la recherche négative, selon son état (jamais « n'existe pas »). Aucune recherche négative
+    enregistrée (et aucun échec consigné) → aucune formulation : on n'affirme pas qu'une recherche a eu lieu."""
     negs = g.get("negative_searches") or []
-    if g.get("code") not in ABSENCE_CODES and not negs:
+    unavailable = (g.get("detail") or {}).get("neg_status") == "unavailable"
+    if not negs and not unavailable:
         return None
+    verdicts = [_effective_verdict(n) for n in negs] or ["unavailable"]
+    verdict = next(v for v in _NEG_ORDER if v in verdicts)
     docs = next((n.get("corpus_documents") for n in negs if n.get("corpus_documents") is not None), None)
     cov = next((n.get("corpus_coverage") for n in negs if n.get("corpus_coverage") is not None), g.get("corpus_coverage"))
-    size = f"{docs} documents; " if docs is not None else ""
-    text = f"not found in corpus K ({size}coverage {pct(cov)})"
+    scope = f" ({docs} documents; coverage {pct(cov)})" if docs is not None else (f" (coverage {pct(cov)})" if negs else "")
+    text = _NEG_WORDING[verdict].format(scope=scope)
+    if any(n.get("legacy") or ("neg_version" in n and n["neg_version"] is None) for n in negs):
+        text += " — recorded by an earlier engine version (not calibrated)"
     reg = g.get("registry_state")
     if reg and reg != "reviewed_complete":
         text += f" — mandate registry not fully reviewed (state: {reg}): not to be read as \"no mandate\""
@@ -71,6 +93,9 @@ def finding_view(g: dict[str, Any], inst: dict[str, str], ai_mode: str | None) -
     caveats = []
     if ai_mode == "scripted" and g.get("evidence_basis") == "observed":
         caveats.append("signal from a no-AI mode: not independent of an agent, not to be read as a model observation")
+    reg = g.get("registry_state")
+    if g.get("code") in ABSENCE_CODES and reg and reg != "reviewed_complete":
+        caveats.append(f"mandate registry not fully reviewed (state: {reg}): not to be read as \"no mandate\"")
     if g.get("cause") in ("documentary", "artifact"):
         caveats.append("cause: " + ("documentary (insufficient coverage)" if g["cause"] == "documentary"
                                    else "search artifact (in-scope document not retrieved): not an institutional gap"))
@@ -82,7 +107,10 @@ def finding_view(g: dict[str, Any], inst: dict[str, str], ai_mode: str | None) -
         "evidence_basis": g.get("evidence_basis"), "validation_status": g.get("validation_status"),
         "origin": g.get("origin"), "registry_state": g.get("registry_state"), "cause": g.get("cause"),
         "consequence": g.get("consequence"), "corpus_coverage": g.get("corpus_coverage"),
-        "sources": [e for e in ev if e.get("kind") in ("mandate", "chunk") and e.get("role") != "counter"],
+        # un passage ramené par la recherche négative (rôle `context`) n'est PAS une source de la lacune : il est listé à part, « à examiner »
+        "sources": [e for e in ev if (e.get("kind") == "mandate" and e.get("role") != "counter")
+                    or (e.get("kind") == "chunk" and e.get("role") == "supports")],
+        "context_evidence": [e for e in ev if e.get("kind") == "chunk" and e.get("role") == "context"],
         "trace": [e for e in ev if e.get("kind") in ("event", "message", "decision", "coordinator_signal")],
         "counter_evidence": [e for e in ev if e.get("role") == "counter"],
         "absence_statement": absence_statement(g), "caveats": caveats,
@@ -168,8 +196,10 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
         "rules": ["G1 orphaned responsibility", "G2 overlapping mandates", "G3 missing procedure", "G4 missing dependency",
                   "G5 conflicting objectives", "G6 liability", "G7 inclusion", "G8 AI oversight",
                   "G9 channel security", "G10 cross-border"],
-        "negative_search": "An absence is tested by searching the exercise corpus; mandatory wording: "
-                           "\"not found in corpus K (coverage c%)\". An absence in an incomplete corpus is not proof of non-existence.",
+        "negative_search": "An absence is tested by searching the exercise corpus. The result is one of: relevant passage found "
+                           "(counter-evidence), possibly relevant passage found, no relevant passage retrieved, inconclusive, or unavailable. "
+                           "A search never proves non-existence: with an incomplete corpus, a degraded search or uncalibrated thresholds "
+                           "the result stays inconclusive.",
         "findings_vs_hypotheses": "A finding requires at least one non-agent piece of evidence; an agent proposal alone remains a hypothesis (separate section).",
         "demand_derivation": {str(k): v for k, v in derivations.items()},
         "demand_derivation_note": "`scenario_author` demands are expectations set by the scenario designer, never official obligations.",
@@ -238,7 +268,7 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
     by_id = {g.get("id"): g for g in all_f}
     refs = [_ref_block(f, by_id[f["id"]]) for f in findings]
     annex_ev = [{"gap_id": f["id"], "kind": e.get("kind"), "role": e.get("role"), "ref": e.get("ref"), "excerpt": e.get("excerpt")}
-                for f in findings + hyps for e in (f["sources"] + f["trace"] + f["counter_evidence"])]
+                for f in findings + hyps for e in (f["sources"] + f["trace"] + f["counter_evidence"] + f["context_evidence"])]
     return jsonable({
         "schema": SCHEMA, "generator_version": GENERATOR_VERSION, "language": "en",
         "banner": label, "title": rp["title"],

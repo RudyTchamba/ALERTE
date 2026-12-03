@@ -28,7 +28,8 @@ def _finding(f: dict[str, Any], out: list[str], n: str) -> None:
         out += ["", f"**Absence**: {f['absence_statement']}"]
     for cav in f.get("caveats") or []:
         out += [f"> Caveat: {cav}"]
-    for label, key in (("Sources", "sources"), ("Events, messages, decisions", "trace"), ("Counter-evidence", "counter_evidence")):
+    for label, key in (("Sources", "sources"), ("Events, messages, decisions", "trace"), ("Counter-evidence", "counter_evidence"),
+                       ("Passages returned by the negative search (context, to review; not sources)", "context_evidence")):
         if f.get(key):
             out += ["", f"**{label}**", ""]
             out += [f"- [{e.get('kind')}] {_c(e.get('ref'))} — “{_c(e.get('excerpt'))}”" for e in f[key]]

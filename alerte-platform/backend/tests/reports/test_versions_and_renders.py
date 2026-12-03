@@ -99,7 +99,7 @@ def test_markdown_json_csv_xlsx_renders_and_hashes(rep):
     assert md.headers["x-content-sha256"] == hashlib.sha256(md.content).hexdigest()
     for needle in ("## 0. Cover page and integrity", v["ledger_head_hash"], f"seq {v['ledger_head_seq']}", "## 4. Findings", "## 5. Unconfirmed hypotheses",
                    "## 7. Improvement plan", "## 9. Scorecard", "not assessed", "## 11. Limits of the analysis",
-                   "not found in corpus K", "not computed"):
+                   "no relevant passage retrieved in corpus K", "not computed"):
         assert needle in text_, needle
     assert text_.index("## 4. Findings") < text_.index("### 4.1 Lacune a") < text_.index("## 5. Unconfirmed hypotheses") < text_.index("### 5.1 Lacune h") < text_.index("## 7.")
     assert artifact(rep, vid, "md").content == md.content  # déterministe / mis en cache

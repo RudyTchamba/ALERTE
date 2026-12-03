@@ -32,6 +32,7 @@ Facilitator = require_role("facilitator")
 
 def _gap_out(session: Session, g: Any, ref: dict | None = None) -> GapOut:
     out = GapOut.model_validate(g)
+    out.description = service.display_description(g)  # lecture seule : la phrase historique non calibrée n'est jamais affichée comme actuelle
     out.section = service.section(g)
     out.reference_status = ref if ref is not None else service.reference_status(session, g.id)
     return out

@@ -24,6 +24,8 @@ export const SeverityBadge = ({ s }: { s: number }) => {
   return <Badge tone={SEV[s] ?? 'neutral'}>{t(`gaps.severity.${s}`, String(s))}</Badge>
 }
 
+// États RÉELS émis par le backend. Aucun n'est « absence confirmée » : une recherche négative ne prouve jamais une inexistence.
+const NEG_TONE: Record<string, 'warn' | 'info' | 'neutral'> = { strong_hit: 'warn', weak_hit: 'warn', no_hit: 'info', inconclusive: 'neutral', unavailable: 'neutral' }
 const LATEST = '__latest__'
 const SEV_BORDER: Record<number, string> = { 3: 'border-l-danger', 2: 'border-l-warn', 1: 'border-l-info' }
 const SEV_TEXT: Record<number, string> = { 3: 'text-danger', 2: 'text-warn', 1: 'text-info' }
@@ -212,7 +214,7 @@ function GapPanel({ gapId, institutions }: { gapId: string; institutions: Instit
 }
 
 function GapView({ g, institutions }: { g: GapDetail; institutions: Institution[] }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const enumLabel = useEnumLabel()
   const toast = useToast()
   const iname = (id: string) => institutions.find((i) => i.id === id)?.code ?? id.slice(-6)
@@ -247,9 +249,10 @@ function GapView({ g, institutions }: { g: GapDetail; institutions: Institution[
       <Section title={t('gaps.negativeSearch')}>
         {(g.negative_searches ?? []).length === 0 ? <p className="text-sm text-muted">{t('gaps.noNegative')}</p> : (g.negative_searches ?? []).map((n) => (
           <Card key={n.id} className="mb-2 text-sm">
-            <p className="font-medium">{n.statement}</p>
-            <p className="mt-1 flex flex-wrap gap-2"><Badge tone={n.verdict === 'confirmed_absent' ? 'warn' : 'info'}>{n.verdict}</Badge><Badge tone={n.corpus_coverage === null ? 'warn' : n.corpus_coverage >= 1 ? 'ok' : 'warn'}>{t('gaps.corpusCoverage')}: {n.corpus_coverage === null ? t('kb.noExpected') : fmtPct(n.corpus_coverage)}</Badge></p>
-            <p className="mt-1 text-xs text-muted">{t('gaps.queries')}: {(n.queries as string[]).join(' · ')} · {t('kb.languages')}: {(n.languages as string[]).join(', ')}</p>
+            <p className="font-medium">{i18n.language.startsWith('fr') ? n.statement : (n.statement_en || n.statement)}</p>
+            <p className="mt-1 flex flex-wrap gap-2"><Badge tone={NEG_TONE[n.effective_verdict ?? n.verdict] ?? 'neutral'}>{t(`gaps.negVerdict.${n.effective_verdict ?? n.verdict}`, n.effective_verdict ?? n.verdict)}</Badge>{n.legacy && <Badge tone="warn">{t('gaps.negLegacy')}</Badge>}<Badge tone={n.corpus_coverage === null ? 'warn' : n.corpus_coverage >= 1 ? 'ok' : 'warn'}>{t('gaps.corpusCoverage')}: {n.corpus_coverage === null ? t('kb.noExpected') : fmtPct(n.corpus_coverage)}</Badge></p>
+            <p className="mt-1 text-xs text-muted">{t('gaps.queries')}: {(n.queries as (string | { q: string })[]).map((x) => (typeof x === 'string' ? x : x.q)).join(' · ')} · {t('kb.languages')}: {(n.languages as string[]).join(', ')}</p>
+            {(n.reasons ?? []).length > 0 && <p className="text-xs text-muted">{t('gaps.negReasons')}: {(n.reasons as string[]).map((r) => t(`gaps.negReason.${r}`, r)).join(' · ')}</p>}
             {(n.coverage_missing as string[]).length > 0 && <p className="text-xs text-warn">{t('gaps.missingDocs')}: {(n.coverage_missing as string[]).join(', ')}</p>}
           </Card>
         ))}

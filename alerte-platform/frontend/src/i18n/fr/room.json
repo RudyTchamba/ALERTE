@@ -142,10 +142,16 @@
   "decisionRecorded": "Décision enregistrée",
   "citationReasons": {
     "quote_not_in_chunk": "la citation ne figure pas dans le texte de l'extrait",
-    "chunk_not_found": "extrait introuvable",
+    "unknown_chunk": "extrait introuvable",
     "out_of_scope": "extrait hors de vos droits",
-    "not_retrieved": "extrait non récupéré lors de cette activation",
-    "article_mismatch": "l'article ne correspond pas à l'extrait"
+    "not_in_retrieval_set": "extrait non récupéré lors de cette activation",
+    "retrieved_not_presented": "extrait récupéré mais non présenté dans le contexte de cette décision",
+    "quote_not_in_presented_text": "la citation figure dans l'extrait mais pas dans la partie présentée",
+    "article_mismatch": "l'article ne correspond pas à l'extrait",
+    "article_to_confirm": "l'article ne peut pas être « à confirmer »",
+    "quote_too_short": "citation trop courte (20 caractères consécutifs au minimum)",
+    "quote_not_prose": "la citation est un tableau ou des chiffres, pas une phrase de texte juridique",
+    "document_replaced": "le document cité a été remplacé"
   },
   "pick": "Choisissez un exercice.",
   "noStarted": "Aucun exercice n'a démarré",

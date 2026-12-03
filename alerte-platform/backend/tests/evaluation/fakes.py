@@ -25,7 +25,8 @@ def make_gap(label: str, *, code: str = "G1", severity: int = 3, status: str = "
          "evidence": [{"id": f"ev-{label}", "kind": "mandate", "role": "supports", "ref": {"article": "Art. 3", "page": 4},
                        "excerpt": "extrait du mandat", "is_agent": False}],
          "negative_searches": [{"queries": ["alerte publique"], "languages": ["fr"], "corpus_documents": 12,
-                                "corpus_coverage": 0.8, "verdict": "no_hit"}],
+                                "corpus_coverage": 0.8, "verdict": "no_hit", "effective_verdict": "no_hit", "neg_version": "neg-2",
+                                "legacy": False}],  # même forme que `gap_detail_parts` (D2)
          "references": [{"status": "accepted", "fit_note": "adéquation", "reference": {
              "jurisdiction": j, "instrument": f"Instrument {j}", "article": "Art. 1", "summary": "résumé", "binding": True,
              "url": f"https://example.org/{j}"}} for j in ("EU", "US")],

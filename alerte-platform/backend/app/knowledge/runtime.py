@@ -157,6 +157,12 @@ class KnowledgeRuntime:
         n = len(rows)
         return {"ratio": (present / n) if n else None, "expected": n, "present": present, "missing": missing}
 
+    @staticmethod
+    def term_roots(text: str) -> frozenset[str]:
+        """Racines des termes de contenu d'un texte (même analyseur que la requête lexicale) : mesure de couverture par terme (gaps)."""
+        from .textproc import analyze
+        return frozenset(analyze(text or "", for_query=True).split())
+
     def document_meta(self, session: Session, document_version_id: str) -> dict | None:
         row = session.execute(select(DocumentVersion, Document).join(Document, Document.id == DocumentVersion.document_id)
                               .where(DocumentVersion.id == document_version_id)).first()

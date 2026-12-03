@@ -311,7 +311,8 @@ describe('Gap analysis', () => {
       'GET /gaps/:id': { ...gap, evidence: [
         { id: 'e1', kind: 'mandate', role: 'context', ref: { mandate_id: 'M1' }, excerpt: 'Power to alert', is_agent: false },
         { id: 'e2', kind: 'decision', role: 'supports', ref: { decision_id: 'D1' }, excerpt: 'Refer to regulator', is_agent: false },
-      ], negative_searches: [{ id: 'n1', action_code: 'compel', kb_ids: [], queries: ['compel operators'], languages: ['fr'], corpus_documents: 3, corpus_coverage: 0.5, coverage_missing: ['Decree 2020/12'], top_hits: [], verdict: 'confirmed_absent', run_at: iso, statement: 'not found in corpus K (3 documents; languages fr; queries 1)' }],
+      ], negative_searches: [{ id: 'n1', action_code: 'compel', kb_ids: [], queries: ['compel operators'], languages: ['fr'], corpus_documents: 3, corpus_coverage: 0.5, coverage_missing: ['Decree 2020/12'], top_hits: [], verdict: 'inconclusive', effective_verdict: 'inconclusive', legacy: false, neg_version: 'neg-2', reasons: ['uncalibrated', 'dense_unavailable'], measures: null, run_at: iso, statement: 'Recherche non concluante (3 documents)', statement_en: 'Inconclusive search (3 documents; languages fr; 1 queries): absence is neither confirmed nor excluded.' },
+        { id: 'n2', action_code: 'compel', kb_ids: [], queries: ['compel'], languages: ['fr'], corpus_documents: 3, corpus_coverage: 1, coverage_missing: [], top_hits: [], verdict: 'no_hit', effective_verdict: 'inconclusive', legacy: true, neg_version: null, reasons: [], measures: null, run_at: iso, statement: 'Version antérieure', statement_en: 'Negative search recorded by an earlier engine version, not calibrated: absence is not established.' }],
         references: [], reviews: [], improvement_actions: [], reference_status: { status: 'insufficient_sources', message: 'international sources insufficient: 1 found (minimum 2 jurisdictions)', count: 1 } },
       'GET /gaps/:id/reference-suggestions': [],
       'POST /gaps/:id/reviews': { status: 201, body: { id: 'r1' } },
@@ -319,7 +320,12 @@ describe('Gap analysis', () => {
     renderPage(<GapsPage />, { route: `/gaps/${gap.id}`, path: '/gaps/:gapId' })
     expect(await screen.findByText('1. Mandate')).toBeInTheDocument()
     expect(screen.getByText('2. Decision')).toBeInTheDocument()
-    expect(screen.getByText(/not found in corpus K/)).toBeInTheDocument()
+    // D2 : le backend n'émet jamais « absence confirmée » ; états réels uniquement, lecture prudente d'une ligne historique
+    expect(screen.getByText(/Inconclusive search \(3 documents/)).toBeInTheDocument()
+    expect(screen.getAllByText('Inconclusive', { selector: 'span' })).toHaveLength(2) // n2 : « no_hit » historique relu comme non concluant
+    expect(screen.getByText(/Reasons: thresholds not calibrated · semantic signal unavailable/)).toBeInTheDocument()
+    expect(screen.getByText(/Earlier engine version: not calibrated, absence not established/)).toBeInTheDocument()
+    expect(screen.queryByText(/confirmed_absent|absence confirmed/i)).toBeNull()
     expect(screen.getByText(/Decree 2020\/12/)).toBeInTheDocument()
     expect(screen.getByText(/international sources insufficient: 1 found/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Refer to regulator/ }))

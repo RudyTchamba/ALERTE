@@ -20,6 +20,13 @@ def inject(ref: str, seq: int, actions: list[str], tags: list[str] | None = None
             "system_output": None}
 
 
+# Profil de seuils SYNTHÉTIQUE pour tester la MÉCANIQUE des règles de verdict (jamais une calibration : voir docs/architecture/09, D2-cal).
+# Le moteur livré n'a AUCUNE calibration par défaut : sans ce profil, la recherche négative reste `inconclusive`.
+# La fixture `env` l'injecte via `ctx.services["negative_calibration"]` ; `env.uncalibrated()` le retire (comportement livré).
+TEST_CALIBRATION = {"strong_coverage": 0.8, "strong_rank": 3, "weak_coverage": 0.5, "weak_rank": 10,
+                    "source": "synthetic test profile, not a calibration"}
+
+
 def snapshot(injects: list[dict], actions: list[dict], *, ai_mode: str = "ai", mandates: list[dict] | None = None,
              seats: list[dict] | None = None) -> dict[str, Any]:
     return {"workspace_id": "W", "exercise": {"id": "EX", "code": "e", "title": "t", "ai_mode": ai_mode, "settings": {}},

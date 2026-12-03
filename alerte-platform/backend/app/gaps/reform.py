@@ -22,6 +22,7 @@ from ..contracts import LLMMessage, SearchScope
 from ..core.canonical_json import canonical_sha256
 from ..core.errors import NotFound, Unprocessable
 from .models import Gap, ReformDraft
+from .negative_search import legacy_safe_description
 
 PROMPT_VERSION = "reform-draft-v3"
 MAX_HITS = 12
@@ -188,7 +189,7 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
     insts = ", ".join(names.get(i, i) for i in (gap.institution_ids or [])) or "(none: no institution holds this action)"
     missions = "\n".join(f"- {names.get(m.get('institution_id'), '?')}: {labels.get(m.get('action_code'), m.get('action_code'))}"
                          for m in snapshot.get("mandates") or [] if not m.get("hypothesis"))
-    user = (f"Gap {gap.code} — {gap.title}\n{gap.description}\nAction concerned: {label}\nInstitutions involved: {insts}\n"
+    user = (f"Gap {gap.code} — {gap.title}\n{legacy_safe_description(gap.description, gap.edited_fields)}\nAction concerned: {label}\nInstitutions involved: {insts}\n"
             f"Institutions of the exercise and their documented missions:\n{missions or '- (none)'}\n"
             f"Exercise: {code} — {(snapshot.get('scenario') or {}).get('title', '')}\n\nRetrieved documents:\n"
             + "\n".join(_hit_block(h) for h in hits_list))

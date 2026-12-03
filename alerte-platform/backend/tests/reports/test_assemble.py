@@ -52,9 +52,10 @@ def test_absence_statement_uses_corpus_and_coverage():
     c = asm.assemble(inputs([make_gap("a"), make_gap("c", code="G6", registry_state="partial", negative_searches=[]),
                              make_gap("d", code="X1", negative_searches=[])]))
     by = {f["id"]: f for f in c["findings"]}
-    assert by["gap-a"]["absence_statement"] == "not found in corpus K (12 documents; coverage 80%)"
-    assert "not found in corpus K" in by["gap-c"]["absence_statement"] and "coverage 80%" in by["gap-c"]["absence_statement"]
-    assert "mandate registry not fully reviewed" in by["gap-c"]["absence_statement"] and "no mandate" in by["gap-c"]["absence_statement"]
+    assert by["gap-a"]["absence_statement"] == ("no relevant passage retrieved in corpus K (12 documents; coverage 80%): "
+                                                "a search result, not proof of non-existence")
+    # aucune recherche négative enregistrée : AUCUNE formulation (on n'affirme pas qu'une recherche a eu lieu), même pour une règle d'absence
+    assert by["gap-c"]["absence_statement"] is None
     assert by["gap-d"]["absence_statement"] is None  # règle non « absence » et pas de recherche négative
 
 

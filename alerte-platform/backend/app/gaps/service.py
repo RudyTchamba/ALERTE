@@ -1,6 +1,7 @@
 """Lecture, revue humaine (ajout seul), références, plan d'amélioration, comparaison d'exercices."""
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import select
@@ -17,7 +18,7 @@ from .models import (
     InternationalReference,
     NegativeSearch,
 )
-from .negative_search import NegativeResult
+from .negative_search import NegativeResult, legacy_safe_description, neutralize_legacy_statement
 from .schemas import GapPatch, ImprovementIn, ImprovementPatch, InternationalReferenceIn, ReviewIn
 
 TRANSITIONS = {"confirm": ({"proposed", "disputed"}, "confirmed"), "dispute": ({"proposed", "confirmed"}, "disputed"),
@@ -94,17 +95,36 @@ def list_gaps(session: Session, workspace_id: str, role: str, *, exercise: str |
     return rows
 
 
+def display_description(g: Gap) -> str:
+    """Description telle que LUE (interface, rapports, prompts) : la phrase historique « Non trouvé dans le corpus » d'une lacune créée avant
+    D2 y est remplacée par la formulation « version antérieure, non calibrée ». La donnée stockée n'est jamais modifiée."""
+    return legacy_safe_description(g.description, g.edited_fields)
+
+
+def display_evidence(e: GapEvidence) -> Any:
+    """Copie DÉTACHÉE d'une pièce, lue avec les mêmes garde-fous (jamais l'objet ORM : une écriture silencieuse sur l'historique est exclue).
+    Une pièce de recherche négative SANS `neg_version` (moteur historique, non calibré) est lue comme contexte, jamais comme soutien."""
+    legacy_neg = e.kind == "negative_search" and "neg_version" not in (e.ref or {})
+    return SimpleNamespace(id=e.id, kind=e.kind, ref=e.ref, is_agent=e.is_agent,
+                           role="context" if legacy_neg and e.role == "supports" else e.role,
+                           excerpt=neutralize_legacy_statement(e.excerpt) if legacy_neg else e.excerpt)
+
+
 def gap_detail_parts(session: Session, g: Gap) -> dict[str, Any]:
-    ev = list(session.scalars(select(GapEvidence).where(GapEvidence.gap_id == g.id).order_by(GapEvidence.created_at, GapEvidence.id)))
+    rows = list(session.scalars(select(GapEvidence).where(GapEvidence.gap_id == g.id).order_by(GapEvidence.created_at, GapEvidence.id)))
+    ev = [display_evidence(e) for e in rows]
     neg_ids = [e.ref.get("negative_search_id") for e in ev if e.kind == "negative_search" and e.ref.get("negative_search_id")]
     negs = []
     for n in session.scalars(select(NegativeSearch).where(NegativeSearch.id.in_(neg_ids))) if neg_ids else []:
         nr = NegativeResult(n.action_code, n.queries, n.languages, n.kb_ids, n.corpus_documents, n.corpus_coverage,
-                            n.coverage_missing, n.top_hits, n.verdict)
+                            n.coverage_missing, n.top_hits, n.verdict, neg_version=n.neg_version, measures=n.measures or {})
+        # `verdict` = valeur enregistrée, JAMAIS modifiée ; `effective_verdict` = lecture prudente (ligne historique → non concluante)
         negs.append({"id": n.id, "action_code": n.action_code, "kb_ids": n.kb_ids, "queries": n.queries, "languages": n.languages,
                      "corpus_documents": n.corpus_documents, "corpus_coverage": n.corpus_coverage,
-                     "coverage_missing": n.coverage_missing, "top_hits": n.top_hits, "verdict": n.verdict, "run_at": n.run_at,
-                     "statement": nr.statement()})
+                     "coverage_missing": n.coverage_missing, "top_hits": n.top_hits, "verdict": n.verdict,
+                     "effective_verdict": nr.effective_verdict, "legacy": nr.legacy, "neg_version": n.neg_version,
+                     "reasons": nr.reasons, "measures": n.measures, "run_at": n.run_at,
+                     "statement": nr.statement("fr"), "statement_en": nr.statement("en")})
     refs = []
     for r, lib in session.execute(select(GapReference, InternationalReference)
                                   .join(InternationalReference, InternationalReference.id == GapReference.reference_id)

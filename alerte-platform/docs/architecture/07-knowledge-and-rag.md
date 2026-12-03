@@ -106,7 +106,7 @@ hit     = top k  (chunk_id, doc_code, title, article, page, snippet, score, sign
 
 ### Negative search (for gaps)
 
-`search_absence(scope=analyst, topic_queries[], languages[])` runs standardised queries (the action's wording in each language of the KB + synonyms) and records `negative_search` (queries, languages, number of documents, **document coverage**, best scores, `verdict`). An absence is asserted only as "*not found in corpus K (N documents; coverage c %)*", never as "does not exist" (I3).
+`search_absence(scope=analyst, topic_queries[], languages[])` runs standardised queries (the action's wording in each language of the KB + synonyms) and records `negative_search` (queries, languages, number of documents, **document coverage**, best scores, `verdict`). The result is one of five states (`strong_hit`, `weak_hit`, `no_hit`, `inconclusive`, `unavailable`; see doc 09, section 9.5) and is worded as what was searched (e.g. "*no relevant passage retrieved by the search (N documents; coverage c %)*"), never as "does not exist" (I3).
 
 ## 7.4 Defence against malicious instructions in documents
 
