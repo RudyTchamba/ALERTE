@@ -85,6 +85,7 @@ def _sent(real_time: str | None) -> str:
 
 def public_alerts(session: Session, p: Principal, ex_id: str) -> dict[str, Any]:
     ex = exercise_guard(session, p, ex_id)
+    internal = p.role in ("owner", "facilitator", "auditor")   # les autres (observateur/QR public, joueur) : projection MINIMALE
     snap = session.get(ExerciseSnapshot, ex.id)
     payload = snap.payload if snap else {}
     injects = (payload.get("scenario") or {}).get("injects") or []
@@ -114,9 +115,9 @@ def public_alerts(session: Session, p: Principal, ex_id: str) -> dict[str, Any]:
         item = {
             "seq": d.ledger_seq, "seat": seat.code if seat else None,
             "institution": (institution or {}).get("name") or (seat.code if seat else ""),
-            "action": d.action or d.action_code or "", "action_code": d.action_code,
-            "status": "issued" if issued else "blocked", "author": d.author,
-            "sim_time": inj.get("sim_time"), "inject_title": inj.get("title"),
+            "action": (d.action or d.action_code or "") if internal else (d.action_code or ""), "action_code": d.action_code,
+            "status": "issued" if issued else "blocked", "author": d.author if internal else None,
+            "sim_time": inj.get("sim_time"), "inject_title": inj.get("title") if internal else None,
             "delay_minutes": at - hazard_min if at is not None and hazard_min is not None else None,
             "real_time": real.get(d.ledger_seq),
         }
@@ -124,9 +125,10 @@ def public_alerts(session: Session, p: Principal, ex_id: str) -> dict[str, Any]:
             item["cap_xml"] = cap_xml(
                 identifier=f"ALERTE-{ex.code}-{d.ledger_seq}", sender=f"{item['seat'] or 'seat'}@alerte.exercise",
                 sent=_sent(item["real_time"]), sender_name=item["institution"],
-                event=inj.get("title") or "Alerte", headline=item["action"],
-                description=inj.get("body") or item["action"],
-                instruction=(d.rationale or item["action"])[:500], area=area)
+                event=(inj.get("title") if internal else None) or "Alerte", headline=item["action"],
+                description=(inj.get("body") if internal else None) or item["action"],
+                # la justification libre de la décision n'est JAMAIS publiée (ni dans le CAP du public)
+                instruction=((d.rationale or item["action"]) if internal else item["action"])[:500], area=area)
         alerts.append(item)
 
     first = next((a for a in alerts if a["status"] == "issued"), None)
@@ -137,6 +139,7 @@ def public_alerts(session: Session, p: Principal, ex_id: str) -> dict[str, Any]:
     else:
         verdict = "waiting" if ex.state in ("running", "paused", "interrupted") else "not_started"
     return {"exercise_id": ex.id, "code": ex.code, "title": ex.title, "state": ex.state,
-            "hazard": {"sim_time": (hazard_inj or {}).get("sim_time"), "title": (hazard_inj or {}).get("title"),
-                       "body": (hazard_inj or {}).get("body"), "area": area} if hazard_inj else None,
+            "hazard": {"sim_time": (hazard_inj or {}).get("sim_time"), "area": area,
+                       "title": (hazard_inj or {}).get("title") if internal else None,
+                       "body": (hazard_inj or {}).get("body") if internal else None} if hazard_inj else None,
             "verdict": verdict, "first_alert": first, "alerts": alerts}

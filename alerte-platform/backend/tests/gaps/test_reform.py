@@ -55,7 +55,14 @@ def test_draft_is_cited_anchored_and_publicly_verifiable(env):
 
     v = env.client.get(f"{API}/verify/reform/{d['sha256']}").json()  # sans jeton
     assert v["found"] and v["ok"] and v["content_ok"] and v["ledger_ok"] and v["anchor_ok"]
-    assert v["content"]["article_text"].startswith("La Direction")
+    # lacune NON confirmée : l'intégrité est vérifiable, mais ni le document ni le titre de la lacune ne sont publiés
+    assert v["withheld"] is True and v["content"] is None and "gap_title" not in v["anchors"]
+    assert "gap_fingerprint" not in v["anchors"] and gap["fingerprint"] not in json.dumps(v)   # JAMAIS la clé T3
+    r = env.client.post(f"{API}/gaps/{gap['id']}/reviews", json={"action": "confirm", "comment": "ok"}, headers=env.owner)
+    assert r.status_code in (200, 201), r.text
+    v = env.client.get(f"{API}/verify/reform/{d['sha256']}").json()
+    assert v["withheld"] is False and v["content"]["article_text"].startswith("La Direction") and v["anchors"]["gap_title"]
+    assert "gap_fingerprint" not in v["anchors"] and gap["fingerprint"] not in json.dumps(v)
     assert env.client.get(f"{API}/verify/reform/{'0' * 64}").json() == {"found": False}
     assert env.client.get(f"{API}/verify/reform/not-a-hash").status_code == 404
 
@@ -65,6 +72,8 @@ def test_draft_is_cited_anchored_and_publicly_verifiable(env):
         c["article_text"] = "Personne n'est responsable."
         s.execute(text("UPDATE reform_draft SET content=:c WHERE id=:i"), {"c": json.dumps(c), "i": d["id"]})
         s.commit()
+    from app.gaps import reform
+    reform._verify_cache.clear()
     v2 = env.client.get(f"{API}/verify/reform/{d['sha256']}").json()
     assert v2["found"] and not v2["ok"] and not v2["content_ok"]
 
@@ -78,7 +87,7 @@ def test_failed_citations_are_removed_not_trusted(env):
 
 def test_requires_facilitator_and_corpus(env):
     gap = setup(env)
-    obs = env.token("observer")
+    obs = env.token("observer", exercise_id="EX1")
     assert env.client.post(f"{API}/gaps/{gap['id']}/reform-drafts", headers=obs).status_code == 403
     env.search.docs.clear()
     env.search.neighbours = False  # corpus réellement vide : aucun passage, même sans rapport
@@ -95,3 +104,18 @@ def test_article_none_written_literally_is_read_as_no_article(env):
     env.ctx.services["reform_llm"] = Provider([draft("CH2", "none")])
     d = env.client.post(f"{API}/gaps/{gap['id']}/reform-drafts", headers=env.owner).json()
     assert d["verified"] is True and d["content"]["citations"][0]["article"] is None
+
+
+def test_public_verification_reuses_a_recent_ledger_check(env, monkeypatch):
+    """Un appel anonyme ne relance pas une vérification COMPLÈTE du registre à chaque fois (vecteur de charge)."""
+    from app.gaps import reform
+    gap = setup(env)
+    env.ctx.services["reform_llm"] = Provider([draft()])
+    d = env.client.post(f"{API}/gaps/{gap['id']}/reform-drafts", headers=env.owner).json()
+    reform._verify_cache.clear()
+    ledger, calls = env.ctx.service("ledger"), []
+    real = ledger.verify
+    monkeypatch.setattr(ledger, "verify", lambda *a, **k: calls.append(1) or real(*a, **k))
+    for _ in range(4):
+        assert env.client.get(f"{API}/verify/reform/{d['sha256']}").json()["found"]
+    assert len(calls) == 1

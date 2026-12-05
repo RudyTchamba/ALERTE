@@ -97,7 +97,7 @@ def test_resume_with_last_event_id_and_after_has_no_gap_no_duplicate(world):
 def test_live_stream_is_continuous_while_the_exercise_runs(world):
     ex_id = world.new_exercise()
     world.mgr.hooks.before_step = lambda k: time.sleep(0.03)
-    p = Principal(workspace_id=world.ws, role="auditor", token_id="t", exercise_id=ex_id)
+    p = Principal(workspace_id=world.ws, role="auditor", token_id="-", exercise_id=ex_id)
     world.start(ex_id)
     got = []
     for chunk in sse.event_stream(world.ctx, p, ex_id, 0):
@@ -120,7 +120,7 @@ def test_role_filtering_is_server_side(world):
     world.client.post(f"{API}/seats/me/decision", json=decision_body(), headers=player)
     world.wait(ex_id, {"completed"})
     by_role = {}
-    for name, who in (("aud", world.aud), ("fac", world.fac), ("obs", world.obs), ("player", player)):
+    for name, who in (("aud", world.aud), ("fac", world.fac), ("obs", world.observer(ex_id)), ("player", player)):
         by_role[name] = frames(stream(world, ex_id, who).text)
     vis = lambda fr: {f["data"]["visibility"] for f in fr}  # noqa: E731
     assert vis(by_role["aud"]) == {"public", "board", "seat", "audit"} == vis(by_role["fac"])
@@ -143,7 +143,7 @@ def test_heartbeat_and_close_on_terminal_state(world, monkeypatch):
     world.start(ex_id)
     world.wait(ex_id, {"paused"})
     monkeypatch.setattr(sse, "HEARTBEAT_INTERVAL", 0.1)
-    p = Principal(workspace_id=world.ws, role="auditor", token_id="t", exercise_id=ex_id)
+    p = Principal(workspace_id=world.ws, role="auditor", token_id="-", exercise_id=ex_id)
     gen = sse.event_stream(world.ctx, p, ex_id, 10**6)
     assert next(gen) == "retry: 3000\n\n"
     hb = next(gen)

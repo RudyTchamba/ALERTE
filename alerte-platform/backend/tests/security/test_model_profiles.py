@@ -5,6 +5,7 @@ import json
 import logging
 import socket
 
+import httpx
 import pytest
 
 from app.agents import endpoints
@@ -100,40 +101,49 @@ def test_dns_resolution_to_a_metadata_address_is_refused_at_construction_and_at_
         monkeypatch.setitem(answer, "ip", "169.254.169.254")
         OpenAICompatProvider("http://evil.example/v1", "m")
     answer["ip"] = "93.184.216.34"
-    p = OpenAICompatProvider("http://rebind.example/v1", "m")       # accepté à la construction…
-    answer["ip"] = "169.254.169.254"                                 # …puis le nom pointe vers les métadonnées
-    called = []
-    monkeypatch.setattr("httpx.post", lambda *a, **k: called.append(1))
+    called: list[int] = []
+    p = OpenAICompatProvider("http://rebind.example/v1", "m", transport=httpx.MockTransport(lambda r: (called.append(1), httpx.Response(200))[1]))
+    answer["ip"] = "169.254.169.254"                                 # accepté à la construction, puis le nom pointe vers les métadonnées
     with pytest.raises(ProviderUnavailable, match="metadata"):
         p.complete(MSG)
     assert called == []                                              # aucune requête n'est partie
 
 
-class _Resp:
-    status_code = 200
-
-    def json(self):  # noqa: ANN201
-        return {"choices": [{"message": {"content": "{\"ok\": true}"}}], "model": "m", "usage": {}}
+_OK_BODY = {"choices": [{"message": {"content": "{\"ok\": true}"}}], "model": "m", "usage": {}}
 
 
-def test_requests_never_follow_redirects_and_local_servers_still_work(monkeypatch):
-    seen = {}
-    monkeypatch.setattr("httpx.post", lambda url, **kw: (seen.update(url=url, **kw), _Resp())[1])
-    out = OpenAICompatProvider("http://127.0.0.1:9/v1", "m", api_key="K").complete(MSG)
-    assert out.text and seen["follow_redirects"] is False and seen["url"].startswith("http://127.0.0.1:9/")
-    assert out.endpoint == "http://127.0.0.1:9/v1/chat/completions"
+def _mock_client(handler):  # noqa: ANN001, ANN202
+    """Remplace la fabrique de client des fournisseurs par un client à transport simulé (aucun réseau)."""
+    return lambda timeout, transport=None: httpx.Client(transport=httpx.MockTransport(handler), timeout=timeout, follow_redirects=False, trust_env=False)
+
+
+def test_requests_never_follow_redirects_and_local_servers_still_work():
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json=_OK_BODY) if len(seen) == 1 else httpx.Response(302, headers={"location": "http://169.254.169.254/x"})
+
+    prov = OpenAICompatProvider("http://127.0.0.1:9/v1", "m", api_key="K", transport=httpx.MockTransport(handler))
+    out = prov.complete(MSG)
+    assert out.text and str(seen[0].url).startswith("http://127.0.0.1:9/") and out.endpoint == "http://127.0.0.1:9/v1/chat/completions"
+    with pytest.raises(ProviderUnavailable, match="redirect refused"):    # la redirection n'est JAMAIS suivie
+        prov.complete(MSG)
+    assert len(seen) == 2
 
 
 def test_profile_test_result_has_no_url_credentials_or_key(client, owner, monkeypatch):
-    import httpx
     monkeypatch.setenv("ALERTE_LLM_LEAKY_BASE_URL", "http://127.0.0.1:9/v1?api_key=URLKEY")
     monkeypatch.setenv("ALERTE_LLM_LEAKY_API_KEY", "SECRET-KEY-VALUE")
     pid = post(client, owner, endpoint_ref="ALERTE_LLM_LEAKY_BASE_URL", extra={"api_key_ref": "ALERTE_LLM_LEAKY_API_KEY"}).json()["id"]
-    monkeypatch.setattr("httpx.post", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("boom http://u:p@127.0.0.1:9/v1 SECRET-KEY-VALUE")))
+    def boom(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom http://u:p@127.0.0.1:9/v1 SECRET-KEY-VALUE")
+
+    monkeypatch.setattr("app.agents.providers.pinned_client", _mock_client(boom))
     t = client.post(f"{API}/model-profiles/{pid}/test", headers=owner)
     assert t.status_code == 200 and t.json()["ok"] is False
     assert "SECRET-KEY-VALUE" not in t.text and "URLKEY" not in t.text and "u:p" not in t.text
-    monkeypatch.setattr("httpx.post", lambda *a, **k: _Resp())
+    monkeypatch.setattr("app.agents.providers.pinned_client", _mock_client(lambda req: httpx.Response(200, json=_OK_BODY)))
     ok = client.post(f"{API}/model-profiles/{pid}/test", headers=owner).json()
     assert ok["ok"] is True and "URLKEY" not in json.dumps(ok) and "SECRET-KEY-VALUE" not in json.dumps(ok)
 

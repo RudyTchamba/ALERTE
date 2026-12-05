@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..core.auth import Principal, require_role
 from ..core.context import AppContext, get_ctx, get_session
-from ..core.errors import AppError, NotFound
+from ..core.errors import AppError, Conflict, NotFound
 from . import service
+from .eval_operator import blind_result as _blind_result
+from .eval_operator import is_operator, require_operator
 from .fixtures import list_fixtures, public_view
 from .metrics import THRESHOLDS
 from .models import BenchmarkItem, BenchmarkSet
@@ -30,26 +33,12 @@ def guard(ctx: AppContext, session: Session, p: Principal, exercise_id: str) -> 
     g(session, p, exercise_id)
 
 
-def _blind_fixture(p: Principal, view: dict[str, Any]) -> dict[str, Any]:
-    """T3 en aveugle : la clé attendue (= empreinte d'une lacune) n'est montrée qu'au PROPRIÉTAIRE ; les autres rôles voient
-    l'identifiant, l'étiquette et la validité du scellé (le condensat du scellé, dérivé de la clé, est aussi réservé au propriétaire)."""
-    if p.role == "owner":
+def _blind_fixture(operator: bool, view: dict[str, Any]) -> dict[str, Any]:
+    """T3 en aveugle : la clé attendue (empreinte d'une lacune), le condensat du scellé (dérivé de la clé) et l'ÉTIQUETTE décrivant la
+    lacune attendue ne sont montrés qu'à l'OPÉRATEUR d'évaluation (capacité serveur distincte, voir `eval_operator.py`) — pas au rôle owner seul."""
+    if operator:
         return view
-    return {k: v for k, v in view.items() if k not in ("expected_gap_key", "sealed_sha256")}
-
-
-def _blind_result(p: Principal, res: Any) -> Any:
-    """Même règle pour un résultat de métrique : `missed_fixtures[].expected_gap_key` est retiré (étiquettes et comptes restent).
-    Le résultat stocké (`eval_run.result`) n'est pas modifié : la projection se fait à la sortie."""
-    if p.role == "owner" or not isinstance(res, dict):
-        return res
-    out = {k: v for k, v in res.items() if k != "sealed_sha256"}  # le scellé est un condensat de la clé : hors de portée des non-propriétaires
-    if isinstance(out.get("new_gaps"), list):  # l'identité d'une « nouvelle » lacune permettrait de déduire par complément la clé des fixtures trouvées
-        out["new_gaps_count"] = len(out.pop("new_gaps"))
-    if isinstance(out.get("missed_fixtures"), list):
-        out["missed_fixtures"] = [{k: v for k, v in f.items() if k != "expected_gap_key"} if isinstance(f, dict) else f
-                                  for f in out["missed_fixtures"]]
-    return out
+    return {k: view[k] for k in ("id", "scenario_code", "sealed_at", "seal_valid") if k in view}
 
 
 def _norm_metric(metric: str) -> str:
@@ -58,19 +47,20 @@ def _norm_metric(metric: str) -> str:
 
 
 @router.get("/evaluation/exercises/{exercise_id}", tags=["evaluation"])
-def get_metrics(exercise_id: str, p: Principal = Depends(Read), session: Session = Depends(get_session),
+def get_metrics(exercise_id: str, request: Request, p: Principal = Depends(Read), session: Session = Depends(get_session),
                 ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     guard(ctx, session, p, exercise_id)
+    op = is_operator(p, request, ctx)
     return {"exercise_id": exercise_id, "thresholds": THRESHOLDS,
-            "metrics": {m: _blind_result(p, r) for m, r in service.latest_metrics(session, p.workspace_id, exercise_id).items()}}
+            "metrics": {m: _blind_result(op, r) for m, r in service.latest_metrics(session, p.workspace_id, exercise_id).items()}}
 
 
 @router.post("/evaluation/exercises/{exercise_id}/run", tags=["evaluation"])
-def run(exercise_id: str, metric: str, kb_id: list[str] = Query(default=[]), scenario_code: str | None = None,
+def run(exercise_id: str, request: Request, metric: str, kb_id: list[str] = Query(default=[]), scenario_code: str | None = None,
         clone_id: list[str] = Query(default=[]), benchmark_set_id: str | None = None, max_gaps: int = 0,
         p: Principal = Depends(Write), session: Session = Depends(get_session), ctx: AppContext = Depends(get_ctx)):
     guard(ctx, session, p, exercise_id)
-    return _blind_result(p, service.run_metric(ctx, session, p.workspace_id, exercise_id, _norm_metric(metric),
+    return _blind_result(is_operator(p, request, ctx), service.run_metric(ctx, session, p.workspace_id, exercise_id, _norm_metric(metric),
                                                kb_ids=kb_id, scenario_code=scenario_code, clone_ids=clone_id,
                                                benchmark_set_id=benchmark_set_id, max_gaps=max_gaps,
                                                guard=lambda i: guard(ctx, session, p, i)))
@@ -99,15 +89,21 @@ async def import_questions(kb_id: str, file: UploadFile = File(...), p: Principa
 
 # --- T3 : fixtures scellées (aucune route de mise à jour/suppression) ------------------------------------------
 @router.post("/evaluation/fixtures", status_code=201, tags=["evaluation"])
-def seal(body: FixtureIn, p: Principal = Depends(Write), session: Session = Depends(get_session)):
-    fx = service.add_fixture(session, p.workspace_id, body.scenario_code, body.expected_gap_key, body.label,
-                             body.description, p.label or p.token_id)
-    return _blind_fixture(p, public_view(fx))
+def seal(body: FixtureIn, p: Principal = Depends(require_operator), session: Session = Depends(get_session)):
+    """RÉSERVÉ à l'opérateur d'évaluation : la différence 201/409 serait sinon un oracle (« cette empreinte est-elle déjà attendue ? »)."""
+    try:
+        fx = service.add_fixture(session, p.workspace_id, body.scenario_code, body.expected_gap_key, body.label,
+                                 body.description, p.label or p.token_id)
+    except IntegrityError:
+        raise Conflict("fixture already sealed for this scenario and fingerprint (immutable)", code="fixture.sealed") from None
+    return public_view(fx)
 
 
 @router.get("/evaluation/fixtures", tags=["evaluation"])
-def get_fixtures(scenario_code: str, p: Principal = Depends(Read), session: Session = Depends(get_session)):
-    return [_blind_fixture(p, public_view(f)) for f in list_fixtures(session, p.workspace_id, scenario_code)]
+def get_fixtures(scenario_code: str, request: Request, p: Principal = Depends(Read), session: Session = Depends(get_session),
+                 ctx: AppContext = Depends(get_ctx)):
+    op = is_operator(p, request, ctx)
+    return [_blind_fixture(op, public_view(f)) for f in list_fixtures(session, p.workspace_id, scenario_code)]
 
 
 # --- benchmark externe --------------------------------------------------------------------------------------

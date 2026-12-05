@@ -186,7 +186,7 @@ def test_ledger_http_routes_enforce_workspace_guard_and_role_visibility(client: 
     # sans garde d'exercice enregistrée : introuvable (jamais de fuite)
     assert client.get(f"{API}/exercises/{ex}/ledger", headers=owner).status_code == 404
     ctx.services["exercise_guard"] = lambda session, p, exercise_id: None
-    obs = auth(client.post(f"{API}/tokens", json={"role": "observer"}, headers=owner).json()["token"])
+    obs = auth(client.post(f"{API}/tokens", json={"role": "observer", "exercise_id": ex}, headers=owner).json()["token"])
     seen = client.get(f"{API}/exercises/{ex}/ledger", headers=obs).json()
     assert [e["type"] for e in seen] == ["INJECT"] and "audit" not in str(seen)  # l'observateur : événement PUBLIC seul, charge utile projetée (liste blanche)
     assert [e["payload"]["k"] for e in client.get(f"{API}/exercises/{ex}/ledger", headers=owner).json()] == ["pub", "audit"]
@@ -244,3 +244,34 @@ def test_public_key_is_published_and_llm_call_detail_returns_raw_blobs(client):
     assert d["response"]["available"] is False and d["meta"]["model"] == "m" and "request_blob_sha256" not in d["meta"]
     assert client.get(f"{API}/exercises/{ex}/llm-calls/999", headers=h).status_code == 404
     assert client.get(f"{API}/exercises/{new_id()}/llm-calls/{seq}", headers=h).status_code == 404  # autre exercice
+
+
+def test_verify_reads_in_batches_with_identical_results_and_keeps_only_anchored_hashes(db, monkeypatch):
+    """Phase D : `verify` lit par lots (mémoire indépendante de la taille du registre) ; mêmes résultats que la lecture en un bloc,
+    y compris falsification au milieu d'un lot, ancre incohérente et troncature."""
+    import app.audit.ledger as lg
+    factory, ledger = db
+    ex = new_id()
+    _fill(factory, ledger, ex, n=11)
+    with session_scope(factory) as s:
+        ledger.write_anchor(s, ex, "round_close")      # ancre au seq 11
+    _fill(factory, ledger, ex, n=9)
+
+    def run():
+        with session_scope(factory) as s:
+            return ledger.verify(s, ex)
+
+    whole = run()
+    assert whole["ok"] and whole["checked"] == 20
+    monkeypatch.setattr(lg, "_VERIFY_BATCH", 3)
+    assert run() == whole
+    with session_scope(factory) as s:   # falsification au milieu d'un lot (seq 8 : 3e du lot 7-9)
+        s.execute(update(LedgerEvent).where(LedgerEvent.exercise_id == ex, LedgerEvent.seq == 8).values(canonical=b'{"forged":true}'))
+    batched = run()
+    monkeypatch.setattr(lg, "_VERIFY_BATCH", 10_000)
+    assert batched == run() and not batched["ok"] and batched["first_bad_seq"] == 8
+    with session_scope(factory) as s:   # troncature après la dernière ancre (11) : détectée aussi en lots
+        s.execute(delete(LedgerEvent).where(LedgerEvent.exercise_id == ex, LedgerEvent.seq > 9))
+    monkeypatch.setattr(lg, "_VERIFY_BATCH", 3)
+    v = run()
+    assert v["truncated_after_anchor"] is True and not v["ok"]

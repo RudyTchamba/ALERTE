@@ -185,3 +185,22 @@ def test_probe_counts_every_excluded_passage_when_a_kept_passage_is_outside_the_
     langs = {f"C{i}": "und" for i in range(5, 15)}
     r, _ = _probe(["C0", "C1", "C2", "C3", "KEPT-OUTSIDE"], langs, window=15)  # 5 conservés dont 1 absent de la fenêtre
     assert r.measures["excluded_und"] == 10 * r.measures["queries_run"] and r.verdict != "no_hit"
+
+
+def test_exercise_settings_cannot_change_the_negative_search_k():
+    """Phase D : `settings.gap_detection.negative_search.k` (réglage libre, hors `query_key`) est ignoré ; `k` vient de la constante du moteur."""
+    from app.contracts import SearchScope
+    from app.gaps import constants as C
+    from app.gaps.negative_search import run_negative_search
+    seen: list[int] = []
+
+    class Search:
+        def search(self, scope, query, k=5, *, filters=None):  # noqa: ANN001, ANN201
+            seen.append(k)
+            return []
+
+    sc = SearchScope("ws", frozenset(["KB"]), frozenset(["DV"]), purpose="analyst")
+    kw = dict(action_code="a", label="diffuser l'alerte", languages=["fr"], corpus_documents=1, coverage=1.0, coverage_missing=[])
+    base = run_negative_search(Search(), sc, **kw)
+    tuned = run_negative_search(Search(), sc, cfg={"k": 1}, **kw)
+    assert seen and set(seen) == {C.DEFAULT_NEG_CONFIG["k"]} and tuned.query_key == base.query_key

@@ -592,7 +592,7 @@ export interface PublicAlert {
   action: string
   action_code: string | null
   status: 'issued' | 'blocked'
-  author: string
+  author: string | null
   sim_time: string | null
   inject_title: string | null
   delay_minutes: number | null
@@ -618,12 +618,14 @@ export interface ReformContent {
 }
 export interface ReformAnchors {
   exercise_code: string | null; snapshot_sha256: string | null; ledger_head_seq: number | null; ledger_head_hash: string | null
-  ledger_ok_at_drafting: boolean; gap_fingerprint: string; gap_code: string; gap_title: string
+  ledger_ok_at_drafting: boolean; gap_fingerprint?: string; gap_code: string; gap_title?: string
 }
 export interface ReformDraft { id: string; gap_id: string; exercise_id: string; content: ReformContent; anchors: ReformAnchors; verified: boolean; model: string; sha256: string; created_at: string | null }
 export type ReformVerification = { found: false } | {
   found: true; ok: boolean; content_ok: boolean; ledger_ok: boolean; anchor_ok: boolean; ledger_checked: number | null
-  verified_citations: boolean; sha256: string; created_at: string | null; content: ReformContent; anchors: ReformAnchors; model: string
+  verified_citations: boolean; sha256: string; created_at: string | null; content: ReformContent | null; anchors: ReformAnchors; model: string
+  /** vrai si le document n'est pas publiable (lacune non confirmée) : seules les vérifications d'intégrité sont montrées */
+  withheld?: boolean
 }
 
 /** Pipeline documentaire : états détaillés d'une version (voir backend `services/pipeline.py`). */

@@ -108,8 +108,9 @@ class Env:
         self.ctx = app.state.ctx
         self.ws = client.get(f"{API}/workspaces/current", headers=owner).json()["id"]
 
-    def token(self, role: str) -> dict[str, str]:
-        r = self.client.post(f"{API}/tokens", json={"role": role}, headers=self.owner)
+    def token(self, role: str, **kw) -> dict[str, str]:
+        r = self.client.post(f"{API}/tokens", json={"role": role, **kw}, headers=self.owner)
+        assert r.status_code == 201, r.text
         return auth(r.json()["token"])
 
     def put_exercise(self, exercise_id: str, snap: dict, events: list[tuple[str, dict, dict]] | None = None, *,

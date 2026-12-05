@@ -34,6 +34,8 @@ class AccessToken(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # filiation (migration 0005) : NULL = racine OU filiation inconnue (jetons antérieurs) ; sinon id du jeton créateur
+    parent_token_id: Mapped[str | None] = mapped_column(String(26), nullable=True)
 
 
 class Country(Base, TimestampMixin):

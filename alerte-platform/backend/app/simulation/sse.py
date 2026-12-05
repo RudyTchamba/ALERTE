@@ -50,6 +50,8 @@ def consume_token(session: Session, plain: str, exercise_id: str) -> Principal:
                           .values(used_at=utcnow()))
     if res.rowcount != 1:
         raise bad
+    if row.token_id and not ws_service.token_is_live(session, row.token_id):  # jeton d'accès (ou un ascendant) révoqué/expiré : pas d'ouverture
+        raise bad
     return Principal(workspace_id=row.workspace_id, role=row.role, token_id=row.token_id or "-",
                      exercise_id=exercise_id, seat_id=row.seat_id)
 

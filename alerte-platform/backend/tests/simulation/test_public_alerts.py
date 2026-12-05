@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 
 from app.simulation.alerting import is_alert, sim_minutes
@@ -10,7 +11,7 @@ CAP = "{urn:oasis:names:tc:emergency:cap:1.2}"
 
 
 def alerts(world, ex_id, who=None):
-    r = world.client.get(f"{API}/exercises/{ex_id}/public-alerts", headers=who or world.obs)
+    r = world.client.get(f"{API}/exercises/{ex_id}/public-alerts", headers=who or world.observer(ex_id))
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -35,7 +36,7 @@ def test_issued_alert_is_cap_exercise_with_delay_and_blocked_one_is_not_broadcas
     world.runtime.script = script
     ex_id = world.new_exercise()
     assert world.run(ex_id) == "completed"
-    r = alerts(world, ex_id)
+    r = alerts(world, ex_id, world.fac)   # rôle interne : contenu complet
     assert r["verdict"] == "alerted" and r["hazard"]["sim_time"] == "D1 01:00"
     by = {a["seat"]: a for a in r["alerts"]}
     assert by["MET"]["status"] == "blocked" and "cap_xml" not in by["MET"]
@@ -45,6 +46,15 @@ def test_issued_alert_is_cap_exercise_with_delay_and_blocked_one_is_not_broadcas
     assert root.find(f"{CAP}status").text == "Exercise" and root.find(f"{CAP}scope").text == "Public"
     assert root.find(f"{CAP}info/{CAP}senderName").text == "Inst DPC"
     assert root.find(f"{CAP}info/{CAP}headline").text == "Diffuser l'alerte aux populations"
+    # A4 — projection MINIMALE pour l'observateur (QR public) : ni titre/corps d'inject, ni texte libre, ni auteur, ni justification
+    pub = alerts(world, ex_id)
+    assert pub["hazard"]["title"] is None and pub["hazard"]["body"] is None and pub["hazard"]["area"] and pub["hazard"]["sim_time"] == "D1 01:00"
+    pf = pub["first_alert"]
+    assert pf["author"] is None and pf["inject_title"] is None and pf["action"] == "relay_alert" == pf["action_code"]
+    proot = ET.fromstring(pf["cap_xml"])
+    assert proot.find(f"{CAP}info/{CAP}event").text == "Alerte" and proot.find(f"{CAP}info/{CAP}headline").text == "relay_alert"
+    assert "Diffuser" not in json.dumps(pub) and first["inject_title"] not in json.dumps(pub)
+    assert first["inject_title"]
 
 
 def test_silent_when_nobody_alerts_and_scoped_observer_only(world):

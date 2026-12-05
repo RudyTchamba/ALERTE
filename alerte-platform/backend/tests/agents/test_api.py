@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from tests.agents.conftest import FakeKnowledge, FakeMandates
-from tests.conftest import auth
+from tests.conftest import auth, raw_token
 
 API = "/api/v1"
 
@@ -153,7 +153,7 @@ def test_isolation_between_workspaces(client, env):  # noqa: ANN001
 
 
 def test_roles_enforced(client, env):  # noqa: ANN001
-    obs = auth(client.post(f"{API}/tokens", json={"role": "observer"}, headers=env["h"]).json()["token"])
+    obs = raw_token(client.app, "observer")
     aud = auth(client.post(f"{API}/tokens", json={"role": "auditor"}, headers=env["h"]).json()["token"])
     assert client.get(f"{API}/agents", headers=obs).status_code == 403
     assert client.get(f"{API}/agents", headers=aud).status_code == 200

@@ -17,7 +17,7 @@ SOURCES = {
     "pdf": ["pdf.py", "timeline_view.py", "templates/report.html.j2", "print.css"],
 }
 PINNED = {
-    "md": ("md-2", "5e8939e474847503"), "json": ("json-1", "d904b73e7525a273"), "csv": ("csv-1", "d904b73e7525a273"), "xlsx": ("xlsx-1", "d904b73e7525a273"), "pdf": ("pdf-2", "bb8dba92827bdf3c"),
+    "md": ("md-3", "2fc82855519fd7b7"), "json": ("json-1", "d904b73e7525a273"), "csv": ("csv-1", "d904b73e7525a273"), "xlsx": ("xlsx-1", "d904b73e7525a273"), "pdf": ("pdf-3", "d779705c428414f5"),
 }
 
 

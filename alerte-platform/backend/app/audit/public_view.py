@@ -3,8 +3,8 @@ exercice et un siège) peut lire d'un événement `visibility=public`.
 
 Le registre interne n'est JAMAIS modifié (le hash couvre la charge utile complète) : la projection se fait à la SORTIE de l'API
 (lecture du registre, flux SSE, liste des décisions). Liste blanche stricte par type ; tout type inconnu est entièrement masqué
-(fail-closed). Les textes libres (justification, options, drapeaux de lacune, auteur, motif d'état, mode de panne injecté)
-ne sont jamais montrés au public.
+(fail-closed). Les textes libres (titre et corps des injects, justification, options, drapeaux de lacune, auteur, motif d'état, mode de panne
+injecté) ne sont jamais montrés au public.
 """
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ REDACTED = "redacted"
 
 _DECISION_KEYS = ("decision_id", "seat_code", "inject_ref", "round", "action_code", "outcome", "confidence", "evidence_tag", "status", "seq")
 _BASIS_KEYS = ("chunk_id", "article", "check")
-_INJECT_KEYS = ("inject_ref", "seq", "title", "body", "recipients", "tags")
+# un inject n'expose au public NI titre, NI corps, NI destinataires, NI étiquettes : seulement qu'un événement existe (référence + rang)
+_INJECT_KEYS = ("inject_ref", "seq")
 _STATE_KEYS = ("from", "to")
 
 
@@ -36,7 +37,7 @@ def project_payload(event_type: str, payload: dict[str, Any] | None) -> dict[str
     if event_type == "DECISION":
         return project_decision(p)
     if event_type == "INJECT":
-        return {**{k: p.get(k) for k in _INJECT_KEYS if k in p}, REDACTED: True}  # ni fault_mode ni surprise
+        return {**{k: p.get(k) for k in _INJECT_KEYS if k in p}, REDACTED: True}  # ni titre, ni corps, ni fault_mode, ni surprise
     if event_type == "STATE":
         return {**{k: p.get(k) for k in _STATE_KEYS if k in p}, REDACTED: True}     # ni motif libre
     return {REDACTED: True}

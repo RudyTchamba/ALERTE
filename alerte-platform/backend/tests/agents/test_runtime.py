@@ -229,6 +229,27 @@ def test_citation_retry_can_fix_decision(make_runtime):  # noqa: ANN001
     assert "Citation check failed" in prov.calls[2][-1].content
 
 
+def test_budget_exhausted_on_the_citation_retry_keeps_the_decision_already_produced(make_runtime):  # noqa: ANN001
+    """D-1 : la relance de citation est une AMÉLIORATION facultative ; si le budget d'appels est atteint à ce moment, la décision déjà produite
+    est consignée (`not_verified`), exactement comme lors d'une panne du modèle — elle n'est plus perdue (statut `budget_exhausted` sans décision,
+    l'étape étant rejouée entièrement à la reprise)."""
+    bad = decide(basis=[{"chunk_id": "C1", "article": "33", "quote": "invented quotation that is long enough"}])
+    ctx = make_ctx(exercise_id="EXR")
+    ctx.agent["budget_remaining"] = 2               # recherche + décision ; plus de place pour la relance
+    prov = QueueProvider([SEARCH, bad, decide()])
+    res = make_runtime(prov).activate(ctx)
+    assert res.status == "ok" and res.decision is not None
+    assert res.decision["status"] == "not_verified" and res.decision["legal_basis"][0]["check"] == "fail"
+    assert res.llm_calls == 2 and len(prov.calls) == 2                       # aucun appel de plus que le budget
+    assert any(e.type == "ERROR" and e.payload["component"] == "budget" for e in res.events)
+
+
+def test_outage_on_the_citation_retry_keeps_the_decision_already_produced(make_runtime):  # noqa: ANN001
+    bad = decide(basis=[{"chunk_id": "C1", "article": "33", "quote": "invented quotation that is long enough"}])
+    res = make_runtime(QueueProvider([SEARCH, bad, ProviderUnavailable("down")])).activate(make_ctx())
+    assert res.status == "ok" and res.decision["status"] == "not_verified"
+
+
 def test_unknown_action_code_is_nulled(make_runtime):  # noqa: ANN001
     res = make_runtime(QueueProvider([SEARCH, decide(action_code="made_up"), ])).activate(make_ctx())
     assert res.decision["action_code"] is None

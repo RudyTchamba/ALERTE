@@ -420,7 +420,10 @@ def _signal_candidates(ctx: _Ctx) -> None:
         if sig == "MISSING_BASIS":
             hold = action and holders(ctx.reg, action, ("power", "duty", "lead"), "action", ctx.domains)
             code, cat = ("G3", "regulatory_gap") if hold else ("G1", "mandate_absent_or_incomplete")
-        observed = not ctx.scripted                       # le signal corrobore (jamais « observé » en scripted)
+        # le signal corrobore ; jamais « observé » s'il vient d'un exercice scripted OU d'un inject où intervient un siège scripté
+        # (drapeau `scripted` posé par le moteur à la clôture de l'inject, par signal)
+        sig_scripted = ctx.scripted or bool(p.get("scripted"))
+        observed = not sig_scripted
         alone_observed = spec["observed"] and observed    # base du candidat si le signal est SEUL
         rule = RULES_BY_CODE.get(code)
         sev = rule.severity(d.tags if d else frozenset()) if rule else EXTENSIONS[code]["severity"]
@@ -440,10 +443,11 @@ def _signal_candidates(ctx: _Ctx) -> None:
             c.group_key += f"|{e['seq']}"
         c.registry_state = ctx.reg.worst_state(concerned)
         c.needs_negative_search = bool(rule and rule.negative_search and spec["absence"])
-        sigrec = {"signal": sig, "observed": observed, "scripted": ctx.scripted, "seq": e["seq"], "inject_ref": ref}
+        sigrec = {"signal": sig, "observed": observed, "scripted": sig_scripted, "seq": e["seq"], "inject_ref": ref}
         c.signals.append(sigrec)
-        if ctx.scripted:
-            c.note("signal from an exercise without AI (scripted): never \"observed\"")
+        c.scripted = c.scripted or sig_scripted
+        if sig_scripted:
+            c.note("signal from an exercise without AI or from a scripted seat (scripted): never \"observed\"")
         elif sig in ("ORPHAN_REQUEST", "NO_OWNER"):
             c.note("signal alone: basis \"inferred\" until a documentary rule corroborates it")
         c.add_evidence(Ev("coordinator_signal", "supports", {"signal": sig, "seq": e["seq"], "inject_ref": ref,
@@ -454,7 +458,8 @@ def _signal_candidates(ctx: _Ctx) -> None:
             c.add_evidence(Ev("message", "context", {"msg_id": mid}))
         existing = ctx.cands.get(c.group_key)
         merged = _merge(ctx, c, weaken=existing is None)
-        if existing is not None and merged.basis == "inferred" and observed and merged.origin == "rule":
+        merged.scripted = merged.scripted or sig_scripted   # (la fusion ne reporte pas ce drapeau : un candidat existant garde le sien)
+        if existing is not None and merged.basis == "inferred" and observed and spec["observed"] and merged.origin == "rule":
             merged.basis = "observed"
         # lien vers les décisions de l'inject sur la même action
         for ev in ctx.events:

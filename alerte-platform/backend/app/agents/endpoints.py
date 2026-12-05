@@ -12,8 +12,10 @@ Règles (décision du propriétaire, 2026-12-04) :
   RESTENT permis (serveurs d'inférence locaux) ; aucune information d'identification dans l'URL ;
 * `extra` : seules les clés `cassette`, `request_body`, `api_key_ref` sont acceptées.
 
-Limite connue (réserve) : la résolution DNS est contrôlée avant chaque appel, pas épinglée sur la connexion TCP ; l'URL provient
-de la configuration de l'opérateur, non d'un utilisateur, ce qui borne le risque de « DNS rebinding ».
+Anti « DNS rebinding » : le contrôle des adresses est refait AU MOMENT de la connexion TCP, sur l'adresse même qui sera utilisée
+(`agents/pinned.py` : une seule résolution, validée puis connectée ; SNI, vérification TLS et en-tête Host restent ceux du nom d'origine ;
+redirections désactivées ; proxys d'environnement ignorés). Aucun écart possible entre « validé » et « utilisé ». Un nom DNS qui se
+résout vers le bouclage est refusé (seuls `localhost` et les adresses littérales permettent un serveur local).
 """
 from __future__ import annotations
 
@@ -54,12 +56,13 @@ def is_default_endpoint(name: str | None) -> bool:
     return not name or name == DEFAULT_ENDPOINT_REF
 
 
-def _blocked(addr: str) -> bool:
+def _candidates(addr: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address] | None:
+    """L'adresse et toutes les adresses IPv4 qu'elle ENCAPSULE (mappée, 6to4, NAT64, compatible) ; None si illisible."""
     try:
         ip = ipaddress.ip_address(addr.split("%", 1)[0])
     except ValueError:
-        return False
-    candidates = [ip]
+        return None
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip]
     if isinstance(ip, ipaddress.IPv6Address):
         if ip.ipv4_mapped is not None:
             candidates.append(ip.ipv4_mapped)
@@ -70,11 +73,55 @@ def _blocked(addr: str) -> bool:
         if ip in _NAT64_LOCAL:  # RFC 6052 §2.2, préfixe /48 : l'IPv4 est coupée (octets 6-7 puis 9-10 ; l'octet 8 est réservé)
             b = ip.packed
             candidates.append(ipaddress.IPv4Address(bytes([b[6], b[7], b[9], b[10]])))
+    return candidates
+
+
+def _blocked(addr: str) -> bool:
+    candidates = _candidates(addr)
+    if candidates is None:
+        return False
     return any(c in net for c in candidates for net in _BLOCKED_NETS if c.version == net.version)
 
 
+def _is_literal_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.split("%", 1)[0])
+        return True
+    except ValueError:
+        return False
+
+
+def _local_name(host: str) -> bool:
+    return host == "localhost" or host.endswith(".localhost")
+
+
+def vet_resolved(host: str, addrs: list[str]) -> list[str]:
+    """Contrôle des adresses RÉSOLUES d'un hôte (appelé AU MOMENT de la connexion, sur l'adresse même qui sera utilisée).
+    Refus : adresse de lien local / métadonnées (toutes formes encapsulées comprises) ; adresse de bouclage obtenue par un NOM DNS qui n'est
+    pas `localhost` (un nom public ne doit pas pouvoir être « re-lié » vers la machine). L'opérateur qui veut un serveur local
+    écrit `localhost` ou une adresse littérale (127.0.0.1, ::1) dans sa configuration : cela reste permis."""
+    if not addrs:
+        raise ValueError("endpoint refused: no address")
+    for a in addrs:
+        if _blocked(a):
+            raise ValueError("endpoint refused: resolves to a link-local / cloud metadata address")
+    if not _is_literal_ip(host) and not _local_name(host):
+        for a in addrs:
+            cand = _candidates(a)
+            if cand is None:
+                raise ValueError("endpoint refused: unreadable address")
+            if any(c.is_loopback or c.is_unspecified for c in cand):
+                raise ValueError("endpoint refused: a DNS name resolves to a loopback address (use localhost or a literal address)")
+    return addrs
+
+
+def resolve_host(host: str, port: int) -> list[str]:
+    return list(dict.fromkeys(str(i[4][0]) for i in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)))
+
+
 def check_url(url: str, *, resolve: bool = True) -> None:
-    """Lève ValueError si l'URL n'est pas une destination acceptable (message sans URL ni secret)."""
+    """Lève ValueError si l'URL n'est pas une destination acceptable (message sans URL ni secret). Contrôle PRÉALABLE (message clair) : la
+    garantie d'exécution est la connexion épinglée de `agents/pinned.py`, qui re-contrôle l'adresse utilisée au moment de la connexion."""
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("invalid endpoint (http/https URL with a host expected)")
@@ -85,11 +132,10 @@ def check_url(url: str, *, resolve: bool = True) -> None:
         raise ValueError("endpoint refused: link-local / cloud metadata address")
     if resolve:
         try:
-            infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+            addrs = resolve_host(host, parts.port or (443 if parts.scheme == "https" else 80))
         except OSError:
-            return  # non résoluble : l'appel réseau échouera lui-même ; rien à refuser ici
-        if any(_blocked(str(i[4][0])) for i in infos):
-            raise ValueError("endpoint refused: resolves to a link-local / cloud metadata address")
+            return  # non résoluble : la connexion épinglée échouera elle-même (échec fermé à ce moment-là)
+        vet_resolved(host, addrs)
 
 
 def key_matches_endpoint(endpoint_ref: str | None, key_ref: str) -> bool:

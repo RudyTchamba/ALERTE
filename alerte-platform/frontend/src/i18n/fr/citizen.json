@@ -40,5 +40,11 @@
   },
   "issued": "Diffusée",
   "blockedTag": "Bloquée (base légale non vérifiée)",
-  "dur": { "m": "{{m}} min", "h": "{{h}} h", "hm": "{{h}} h {{m}}", "d": "{{d}} j {{h}} h" }
+  "dur": {
+    "m": "{{m}} min",
+    "h": "{{h}} h",
+    "hm": "{{h}} h {{m}}",
+    "d": "{{d}} j {{h}} h"
+  },
+  "hazardGeneric": "un événement simulé"
 }

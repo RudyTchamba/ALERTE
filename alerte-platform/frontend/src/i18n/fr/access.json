@@ -18,7 +18,7 @@
   "signInButton": "Se connecter",
   "seatLinkHint": "Joueurs et observateurs : ouvrez le lien personnel reçu (il contient le jeton après « # »).",
   "tokensTitle": "Jetons d'accès",
-  "tokensHint": "Créez des jetons d'animateur, d'observateur et d'auditeur. Un jeton n'est affiché qu'une fois, à sa création.",
+  "tokensHint": "Créez des jetons d'animateur, d'observateur (lié à un exercice) et d'auditeur. Un jeton n'est affiché qu'une fois, à sa création.",
   "ownerOnly": "Seul le propriétaire de l'espace peut gérer les jetons.",
   "newTokenTitle": "Créer un jeton",
   "newToken": "Nouveau jeton {{role}}",
@@ -36,5 +36,9 @@
     "first": "Premier démarrage, ou nouveau projet : créez un espace à gauche. Vous recevez un jeton propriétaire, affiché une seule fois : copiez-le.",
     "existing": "Vous avez déjà un espace : collez son jeton à droite (propriétaire, animateur, observateur ou auditeur).",
     "demo": "Pour essayer ALERTE rapidement, créez un seul espace nommé « ALERTE — Demonstration » et suivez le guide : docs/ALERTE_TESTING_GUIDE.md."
-  }
+  },
+  "exercise": "Exercice",
+  "exercisePick": "— choisir un exercice —",
+  "exerciseNone": "Tout l'espace",
+  "exerciseRequired": "Un jeton observateur doit être lié à un exercice."
 }

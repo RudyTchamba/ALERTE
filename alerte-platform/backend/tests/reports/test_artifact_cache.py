@@ -63,7 +63,7 @@ def test_renderer_change_regenerates_even_when_content_sha_is_unchanged_and_keep
     old = row(rep, vid, "md")
     content_sha = version(rep, vid)["content_sha256"]
     real = md.render_markdown
-    monkeypatch.setitem(rv.RENDERER_VERSIONS, "md", "md-3")
+    monkeypatch.setitem(rv.RENDERER_VERSIONS, "md", "md-4")
     monkeypatch.setattr(md, "render_markdown", lambda c: real(c) + "\n<!-- renderer 2 -->\n")
     after = get(rep, vid, "md")
     new = row(rep, vid, "md")
@@ -110,7 +110,7 @@ def test_legacy_artifacts_without_stamp_are_regenerated_and_stamped(draft):
         assert new["renderer"] == rv.stamp(fm) and "@" in new["renderer"]
         assert rep.ctx.blobs.exists(old["blob"])
     art = {a["format"]: a["renderer_stamp"] for a in version(rep, vid)["artifacts"]}
-    assert art["md"] == "markdown@md-2" and art["xlsx"] == rv.stamp("xlsx") and art["xlsx"].startswith("openpyxl@xlsx-1+")
+    assert art["md"] == "markdown@md-3" and art["xlsx"] == rv.stamp("xlsx") and art["xlsx"].startswith("openpyxl@xlsx-1+")
 
 
 def test_published_version_keeps_the_bytes_of_its_first_rendering(draft, monkeypatch):
@@ -120,11 +120,11 @@ def test_published_version_keeps_the_bytes_of_its_first_rendering(draft, monkeyp
     assert rep.client.post(f"{API}/report-versions/{vid}/publish", headers=rep.h).status_code == 200
     before = version(rep, vid)
     real = md.render_markdown
-    monkeypatch.setitem(rv.RENDERER_VERSIONS, "md", "md-3")
+    monkeypatch.setitem(rv.RENDERER_VERSIONS, "md", "md-4")
     monkeypatch.setattr(md, "render_markdown", lambda c: real(c) + "\nNOUVEAU RENDU\n")
     second = get(rep, vid, "md")
     assert second.content == first.content and second.headers["etag"] == first.headers["etag"]
-    assert row(rep, vid, "md")["renderer"] == "markdown@md-2"
+    assert row(rep, vid, "md")["renderer"] == "markdown@md-3"
     assert version(rep, vid)["content"] == before["content"]
     # un format jamais rendu l'est à la première demande, avec le moteur COURANT
     monkeypatch.setitem(rv.RENDERER_VERSIONS, "csv", "csv-9")
@@ -133,7 +133,7 @@ def test_published_version_keeps_the_bytes_of_its_first_rendering(draft, monkeyp
     # un brouillon, lui, reste régénérable
     other = generate(rep, title="Autre")["version_id"]
     get(rep, other, "md")
-    monkeypatch.setitem(rv.RENDERER_VERSIONS, "md", "md-4")
+    monkeypatch.setitem(rv.RENDERER_VERSIONS, "md", "md-5")
     assert b"NOUVEAU RENDU" in get(rep, other, "md").content
 
 
@@ -145,7 +145,7 @@ def test_published_legacy_artifact_is_also_frozen_and_the_option_can_be_turned_o
     assert get(rep, vid, "md").content == first.content and row(rep, vid, "md")["renderer"] is None
     monkeypatch.setattr(service, "FREEZE_PUBLISHED", False)                                  # option de politique, réversible
     get(rep, vid, "md")
-    assert row(rep, vid, "md")["renderer"] == "markdown@md-2" and rep.ctx.blobs.exists(row(rep, vid, "md")["blob"])
+    assert row(rep, vid, "md")["renderer"] == "markdown@md-3" and rep.ctx.blobs.exists(row(rep, vid, "md")["blob"])
 
 
 def test_api_renderer_field_stays_stable_and_the_stamp_is_exposed_separately(draft):
@@ -186,7 +186,7 @@ def test_dependency_fingerprint_is_reproducible_explainable_and_honest_about_abs
     deps = dict(rv.dependency_versions("weasyprint"))
     assert {"weasyprint", "pydyf", "jinja2", "markupsafe"} <= set(deps) and deps["weasyprint"]
     assert dict(rv.dependency_versions("basic")).keys() == {"jinja2", "markupsafe"} and rv.dependency_versions("markdown") == ()
-    assert rv.stamp("pdf", "weasyprint") == rv.stamp("pdf", "weasyprint") and rv.stamp("md") == "markdown@md-2"
+    assert rv.stamp("pdf", "weasyprint") == rv.stamp("pdf", "weasyprint") and rv.stamp("md") == "markdown@md-3"
     base = rv._lib_version("basic")
     monkeypatch.setattr(rv, "dependency_versions", lambda e: (("jinja2", "9.9"), ("markupsafe", None)))      # paquet absent : consigné, pas ignoré
     assert rv._lib_version("basic") != base
@@ -196,8 +196,8 @@ def test_dependency_fingerprint_is_reproducible_explainable_and_honest_about_abs
 
 def test_public_engine_mapping():
     pe = rv.public_engine
-    assert pe("pdf", "weasyprint@pdf-2+abcd1234") == "weasyprint" and pe("pdf", "basic@pdf-2") == "basic" and pe("xlsx", "openpyxl@xlsx-1+x") == "openpyxl"
-    assert pe("md", "markdown@md-2") is None and pe("pdf", None) is None and pe("pdf", "weird@x") is None and pe("xlsx", "openpyxl") == "openpyxl"
+    assert pe("pdf", "weasyprint@pdf-3+abcd1234") == "weasyprint" and pe("pdf", "basic@pdf-3") == "basic" and pe("xlsx", "openpyxl@xlsx-1+x") == "openpyxl"
+    assert pe("md", "markdown@md-3") is None and pe("pdf", None) is None and pe("pdf", "weird@x") is None and pe("xlsx", "openpyxl") == "openpyxl"
 
 
 def test_published_version_without_artifact_is_rendered_with_the_current_renderer(draft, monkeypatch):
@@ -223,24 +223,24 @@ def test_missing_blob_is_regenerated(draft):
 def test_pdf_never_downgrades_its_engine_but_upgrades_a_basic_artifact(draft, monkeypatch):
     rep, vid = draft
     get(rep, vid, "pdf")
-    assert row(rep, vid, "pdf")["renderer"].startswith("weasyprint@pdf-2+")
+    assert row(rep, vid, "pdf")["renderer"].startswith("weasyprint@pdf-3+")
     keep = row(rep, vid, "pdf")
     monkeypatch.setattr(pdfr, "get_pdf_renderer", lambda preferred=None: pdfr.BasicPdfRenderer())          # WeasyPrint indisponible ici
     get(rep, vid, "pdf")
     assert row(rep, vid, "pdf") == keep                                                       # le PDF WeasyPrint est conservé
-    set_renderer(rep, vid, "pdf", "basic@pdf-2")
+    set_renderer(rep, vid, "pdf", "basic@pdf-3")
     monkeypatch.undo()
     get(rep, vid, "pdf")
-    assert row(rep, vid, "pdf")["renderer"].startswith("weasyprint@pdf-2+")                             # un repli est amélioré quand le vrai moteur revient
+    assert row(rep, vid, "pdf")["renderer"].startswith("weasyprint@pdf-3+")                             # un repli est amélioré quand le vrai moteur revient
 
 
 def test_pdf_version_bump_regenerates(draft, monkeypatch):
     rep, vid = draft
     get(rep, vid, "pdf")
     old = row(rep, vid, "pdf")
-    monkeypatch.setitem(rv.RENDERER_VERSIONS, "pdf", "pdf-3")
+    monkeypatch.setitem(rv.RENDERER_VERSIONS, "pdf", "pdf-4")
     get(rep, vid, "pdf")
-    assert row(rep, vid, "pdf")["renderer"].startswith("weasyprint@pdf-3+") and rep.ctx.blobs.exists(old["blob"])
+    assert row(rep, vid, "pdf")["renderer"].startswith("weasyprint@pdf-4+") and rep.ctx.blobs.exists(old["blob"])
 
 
 @pytest.mark.parametrize("name", ["report_v1_content", "report_v2_truncated_content"])
@@ -254,11 +254,11 @@ def test_old_schema_contents_render_in_every_format_with_the_current_stamps(name
 
 def test_stamp_policy_unit():
     px, pb = rv.stamp("pdf", "weasyprint"), rv.stamp("pdf", "basic")
-    assert rv.stamp("md") == "markdown@md-2" and px.startswith("weasyprint@pdf-2+") and pb.startswith("basic@pdf-2+") and len(px) < 64
-    assert not rv.is_current("md", None, "markdown@md-2") and not rv.is_current("md", "markdown@md-1", "markdown@md-2")
+    assert rv.stamp("md") == "markdown@md-3" and px.startswith("weasyprint@pdf-3+") and pb.startswith("basic@pdf-3+") and len(px) < 64
+    assert not rv.is_current("md", None, "markdown@md-3") and not rv.is_current("md", "markdown@md-1", "markdown@md-3")
     assert rv.is_current("pdf", px, pb) and not rv.is_current("pdf", pb, px)                    # jamais de régression de moteur
-    assert rv.is_current("pdf", "weasyprint@pdf-2+00000000", pb)                               # quelle que soit la version de bibliothèque
-    assert not rv.is_current("pdf", "weasyprint@pdf-1+00000000", pb) and not rv.is_current("md", "weasyprint@pdf-2", "basic@pdf-2")
+    assert rv.is_current("pdf", "weasyprint@pdf-3+00000000", pb)                               # quelle que soit la version de bibliothèque
+    assert not rv.is_current("pdf", "weasyprint@pdf-1+00000000", pb) and not rv.is_current("md", "weasyprint@pdf-3", "basic@pdf-3")
 
 
 def test_a_dependency_change_invalidates_the_stamp(monkeypatch):

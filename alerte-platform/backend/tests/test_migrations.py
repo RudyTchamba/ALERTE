@@ -55,4 +55,29 @@ def test_app_starts_through_alembic(tmp_path):
     with TestClient(create_app(s)) as c:
         assert c.get("/api/v1/health").status_code == 200
     db = sqlite3.connect(str(s.resolved_data_dir / "db" / "alerte.sqlite"))
-    assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0004"
+    assert db.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0005"
+
+
+def test_0005_token_parent_is_additive_and_keeps_existing_tokens(tmp_path):
+    """0005 ajoute UNE colonne nullable : les jetons existants sont conservés tels quels (parent NULL = filiation inconnue)."""
+    s = _settings(tmp_path)
+    cfg = alembic_config(s)
+    command.upgrade(cfg, "0004")
+    db = sqlite3.connect(str(s.resolved_data_dir / "db" / "alerte.sqlite"))
+    assert "parent_token_id" not in {r[1] for r in db.execute("PRAGMA table_info(access_token)")}
+    db.execute("INSERT INTO workspace (id, name, slug, created_at, updated_at) VALUES ('W1', 'w', 'w', '2026-01-01', '2026-01-01')")
+    db.execute("INSERT INTO access_token (id, workspace_id, role, label, token_hash, created_at) "
+               "VALUES ('T1', 'W1', 'facilitator', 'ancien', 'h1', '2026-01-01')")
+    db.commit()
+    db.close()
+    command.upgrade(cfg, "head")
+    db = sqlite3.connect(str(s.resolved_data_dir / "db" / "alerte.sqlite"))
+    cols = {r[1]: r for r in db.execute("PRAGMA table_info(access_token)")}
+    assert cols["parent_token_id"][3] == 0   # nullable
+    row = db.execute("SELECT id, role, label, token_hash, parent_token_id FROM access_token").fetchall()
+    assert row == [("T1", "facilitator", "ancien", "h1", None)]
+    db.close()
+    command.downgrade(cfg, "0004")           # réversible
+    db = sqlite3.connect(str(s.resolved_data_dir / "db" / "alerte.sqlite"))
+    assert db.execute("SELECT id FROM access_token").fetchall() == [("T1",)]
+    db.close()

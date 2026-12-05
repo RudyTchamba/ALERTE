@@ -20,7 +20,7 @@ import hashlib
 from functools import lru_cache
 from importlib import metadata
 
-RENDERER_VERSIONS: dict[str, str] = {"md": "md-2", "json": "json-1", "csv": "csv-1", "xlsx": "xlsx-1", "pdf": "pdf-2"}
+RENDERER_VERSIONS: dict[str, str] = {"md": "md-3", "json": "json-1", "csv": "csv-1", "xlsx": "xlsx-1", "pdf": "pdf-3"}
 ENGINES: dict[str, str] = {"md": "markdown", "json": "json", "csv": "csv", "xlsx": "openpyxl"}   # `pdf` : choisi à l'exécution (weasyprint | basic)
 SEPARATOR = "@"
 
@@ -78,11 +78,11 @@ def public_engine(fmt: str, stored: str | None) -> str | None:
     return name if name in ("weasyprint", "basic", "openpyxl") else None
 
 
-PUBLIC_MARK = "~public-1"  # rendu produit à partir de la PROJECTION publique (`reports/public.py`, v1) ; absent = rendu non projeté
+PUBLIC_MARK = "~public-3"  # rendu produit à partir de la PROJECTION publique v2.1 (`reports/public.py`) ; `~public-1`/`~public-2` ne sont PLUS sûrs (v2 publiait encore des décomptes de métriques) ; absent = non projeté
 
 
 def stamp(fmt: str, engine: str | None = None, *, public: bool = False) -> str:
-    """Tampon attendu pour (format, moteur) : `moteur@version-du-format[+version-de-la-bibliothèque][~public-1]` ; `engine` est requis pour pdf."""
+    """Tampon attendu pour (format, moteur) : `moteur@version-du-format[+version-de-la-bibliothèque][~public-3]` ; `engine` est requis pour pdf."""
     e = engine or ENGINES[fmt]
     return f"{e}{SEPARATOR}{RENDERER_VERSIONS[fmt]}{_lib_version(e)}{PUBLIC_MARK if public else ''}"
 

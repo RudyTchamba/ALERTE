@@ -28,10 +28,12 @@ def mgr_of(ctx: AppContext) -> SimulationManager:
 
 # --------------------------------------------------------------------------- exercices
 def _public_settings(p: Principal, out: dict[str, Any]) -> dict[str, Any]:
-    """Observateur (jeton public) et joueur : pas de texte libre de réglage (`reform_mandates[].description`)."""
-    if p.role not in ("owner", "facilitator", "auditor") and isinstance(out.get("settings"), dict):
-        out = {**out, "settings": {k: v for k, v in out["settings"].items() if k != "reform_mandates"}}
-    return out
+    """LISTE BLANCHE par rôle : l'animateur/auditeur/propriétaire voient tout ; le joueur lié ne reçoit que le délai de décision de son
+    siège ; l'observateur (jeton public) aucun réglage. Aucune clé inconnue (ajoutée plus tard) n'est jamais exposée par défaut."""
+    if p.role in ("owner", "facilitator", "auditor") or not isinstance(out.get("settings"), dict):
+        return out
+    allowed = ("human_deadline_s",) if p.role == "player" else ()
+    return {**out, "settings": {k: v for k, v in out["settings"].items() if k in allowed}}
 
 
 @router.post("/exercises", status_code=201, tags=["simulation"])

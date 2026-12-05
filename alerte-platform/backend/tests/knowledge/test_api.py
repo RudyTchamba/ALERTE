@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from tests.conftest import auth
+from tests.conftest import auth, raw_token
 from tests.knowledge.conftest import LAW_FR, make_pdf
 
 API = "/api/v1"
@@ -125,8 +125,7 @@ def test_roles_and_workspace_isolation(client, owner):
     doc_id = up.json()["document"]["id"]
     # jetons non autorisés : lecture ET écriture refusées sur toutes les routes
     for role in ("observer", "player"):
-        tok = client.post(f"{API}/tokens", json={"role": role}, headers=owner).json()["token"]
-        h = auth(tok)
+        h = raw_token(client.app, role)
         for method, url, kw in [("get", "/knowledge-bases", {}), ("get", f"/knowledge-bases/{kb}", {}),
                                 ("get", f"/documents/{doc_id}", {}), ("get", f"/documents/{doc_id}/versions/1/chunks", {}),
                                 ("get", f"/documents/{doc_id}/versions/1/preview", {}),

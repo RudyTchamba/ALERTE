@@ -125,6 +125,10 @@ def cmd_workspace_new_token(ctx: AppContext, a: argparse.Namespace) -> int:
     from .workspaces import service as ws_service
     from .workspaces.schemas import TokenCreate
     ws = workspace_id(ctx, a.workspace)
+    if a.role in ("observer", "player"):
+        print(f"error: a {a.role} token must be bound to an exercise; create it through the API (POST /tokens with exercise_id) "
+              "or the seat invitation", file=sys.stderr)
+        return 2
     with session(ctx) as s:
         plain, row = ws_service.create_token(s, Principal(workspace_id=ws, role="owner", token_id="-"),
                                              TokenCreate(role=a.role, label=a.label, expires_in_hours=a.expires_in_hours))

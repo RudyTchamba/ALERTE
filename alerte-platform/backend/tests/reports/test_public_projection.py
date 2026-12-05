@@ -88,9 +88,15 @@ def test_public_report_is_assembled_as_an_allow_listed_projection(pub):
     assert [f["code"] for f in c["findings"]] == ["G1"] and c["findings"][0]["validation_status"] == "confirmed"
     assert c["hypotheses"] == [] and c["improvement_plan"] == [] and c["reviews"]["history"] == []
     assert c["annexes"]["evidence_index"] == [] and c["annexes"]["rejected_gaps"] == [] and c["prior_analyses"]["links"] == []
-    assert c["cover"]["confidentiality"] == "public" and c["cover"]["public_projection"] == "v1"
+    assert c["cover"]["confidentiality"] == "public" and c["cover"]["public_projection"] == "v2"
     s = c["executive_summary"]
-    assert s["findings_count"] == 1 and s["hypotheses_count"] == 1 and s["rejected_count"] == 1 and s["findings_by_status"] == {"confirmed": 1}
+    # A5 : aucun agrégat qui trahirait ce qui a été écarté (hypothèses, lacunes rejetées, étiquettes de réalité, registre, modèles, T3, notes)
+    assert s["findings_count"] == 1 and s["findings_by_status"] == {"confirmed": 1}
+    assert s["hypotheses_count"] is None and s["rejected_count"] is None and s["decisions_count"] is None
+    assert s["citations_checked"] is None and s["citations_verified"] is None
+    assert c["reviews"]["by_reality_label"] == {} and c["reviews"]["by_status"] == {"confirmed": 1}
+    assert c["context"]["models"] == [] and c["scorecard"]["status"] == "withheld" and c["scorecard"]["overall_score"] is None
+    assert c["metrics"]["T3"]["status"] == "not_computed" and c["metrics"]["T3"]["reason"] == public.WITHHELD
     assert all(r["fit_note"] is None and r["summary"] is None for blk in c["references"] for r in blk["references"])
     assert all(f["fingerprint"] is None and f["sources"] == [] and f["trace"] == [] for f in c["findings"])
     assert not v.get("content_projected")  # le contenu stocké EST déjà la projection
@@ -284,8 +290,8 @@ def test_projection_is_a_deep_allow_list_for_every_section():
          "reviews": {"by_reality_label": [s]}, "prior_analyses": {"origin": {"x": s}, "links": [{"x": s}]}, "top_level_unexpected": s}
     out = public.project(c)
     assert s not in text_of(out), text_of(out)[max(0, text_of(out).find(s) - 60): text_of(out).find(s) + 60]
-    assert out["executive_summary"]["citations_text"] == "3 / 4 citations verified"   # recalculé à partir des nombres, jamais recopié
-    assert out["context"]["scenario"]["code"] == "SC" and out["scorecard"]["dimensions"][0]["score"] == 0.5 and out["metrics"]["T1"]["value"] == 0.9
+    assert out["executive_summary"]["citations_text"] == public.WITHHELD and out["executive_summary"]["citations_checked"] is None  # v2 : ni copié ni recalculé
+    assert out["context"]["scenario"]["code"] == "SC" and out["scorecard"]["dimensions"] == [] and out["scorecard"]["overall_score"] is None and out["metrics"]["T1"]["value"] == 0.9
     assert public.project(out) == out   # idempotente
 
 
@@ -313,3 +319,91 @@ def test_internal_draft_cannot_be_overwritten_with_the_projected_timeline(pub):
     assert forged["decision_timeline"] != stored["decision_timeline"]   # garde-fou de non-vacuité (la projection retire bien quelque chose)
     r = pub.client.put(f"{API}/report-versions/{res['version_id']}/content", json={"content": forged}, headers=pub.h)
     assert r.status_code == 422, r.text
+
+
+# --------------------------------------------------------------------------- A5 : projection v2
+def planted_content(env) -> dict[str, Any]:  # noqa: ANN001
+    """Contenu INTERNE complet dans lequel on plante une sentinelle dans chaque texte que la projection pourrait recopier."""
+    c = json.loads(text_of(version(env, generate(env, confidentiality="internal")["version_id"])["content"]))
+    c["methodology"].update(rules=[S + "rule"], negative_search=S + "neg", findings_vs_hypotheses=S + "fvh", demand_derivation_note=S + "note",
+                            ai_notice=S + "notice")
+    c["limits"] += [S + "limit", "Mandate registry not fully reviewed for some institutions: their absences remain candidates.",
+                    "Metric T3: not computed (" + S + "reason) — never counted as 0."]
+    c["banner"] = S + "banner"
+    c["cover"]["ai_label"] = S + "label"
+    c["context"]["models"] = [S + "provider/model"]
+    c["prior_analyses"]["origin"] = S + "origin"
+    c["reviews"]["by_reality_label"] = {S + "label": 3}
+    c["executive_summary"].update(hypotheses_count=7, rejected_count=5, decisions_count=11, citations_checked=9, citations_verified=8)
+    c["metrics"]["T3"] = {"status": "computed", "value": 0.5, "passed": True, "reason": None, "text": S + "t3"}
+    tl = c["decision_timeline"]
+    tl["seats"] = [{"code": "S1", "institution": "I", "controller": "agent", "provider": S + "prov", "extra": S + "extra"}]
+    tl["entries"] = [{"seq": 1, "kind": "INJECT", "inject_ref": "INJ-1", "provider": S + "prov", "refs": {"x": S + "ref"}, "unknown_key": S + "unk",
+                      "untrusted_text": {"title": {"text": S + "title"}}, "fields": {"recipients": [S + "rcpt"], "tags": [S + "tag"], "fault_mode": S + "fault"}},
+                     {"seq": 2, "kind": "DECISION", "fields": {"author": S + "author", "status": "recorded", "action_code": "AC", "rationale_present": True,
+                                                              "legal_basis": [{"chunk_id": "c1", "article": S + "art", "check": "pass", "reason": S + "why"}]}},
+                     {"seq": 3, "kind": "HUMAN", "fields": {"task_kind": S + "task", "fallback": S + "fb"}}]
+    return c
+
+
+def test_projection_v2_rebuilds_every_text_from_canonical_constants_and_whitelists_the_timeline(pub):
+    out = public.project(planted_content(pub))
+    assert_public_clean(text_of(out))
+    assert out["methodology"]["rules"] == public.cn.RULES and out["methodology"]["negative_search"] == public.cn.NEGATIVE_SEARCH
+    assert out["methodology"]["ai_notice"] == public.cn.ai_notice(public.cn.ai_label(out["cover"]["ai_mode"]))
+    assert out["banner"] == out["cover"]["ai_label"] == public.cn.ai_label(out["cover"]["ai_mode"])
+    assert out["prior_analyses"]["origin"] == public.cn.PRIOR_ORIGIN
+    assert all("registry" not in x and "T3" not in x for x in out["limits"]) and S not in text_of(out["limits"])
+    assert out["limits"] and all(x in public.cn.LIMIT_PUBLIC_FIXED or any(p.fullmatch(x) for p in public.cn.LIMIT_PUBLIC_PATTERNS) for x in out["limits"])
+    assert out["metrics"]["T3"] == {"status": "not_computed", "value": None, "passed": None, "reason": public.WITHHELD, "text": "not computed"}
+    ents = {e["seq"]: e for e in out["decision_timeline"]["entries"]}
+    assert ents[1]["fields"] == {} and ents[1]["untrusted_text"] == {} and ents[1]["provider"] is None and "unknown_key" not in ents[1]
+    assert ents[2]["fields"]["legal_basis"] == [{"chunk_id": "c1", "article": None, "check": "pass", "reason": None}] and "author" not in ents[2]["fields"]
+    assert ents[3]["fields"] == {} and out["decision_timeline"]["seats"] == [{"code": "S1", "institution": "I", "controller": "agent", "provider": None}]
+    assert public.project(out) == out                                                     # idempotente
+
+
+@pytest.mark.parametrize("old", ["~public-1", "~public-2"])
+def test_old_public_artifact_is_not_a_safe_stamp_and_is_regenerated(pub, old):
+    """Un artefact `~public-1` (agrégats publiés) ou `~public-2` (décomptes de métriques encore publiés) n'est plus gelé : il est régénéré."""
+    vid = generate(pub, title="Public", confidentiality="public")["version_id"]
+    first = art(pub, vid, "json")
+    assert rv.is_public_stamp(art_row(pub, vid, "json"))
+    with session_scope(pub.ctx.session_factory) as s:
+        row = s.scalar(select(ReportArtifact).where(ReportArtifact.report_version_id == vid, ReportArtifact.format == "json"))
+        row.renderer = row.renderer.removesuffix("~public-3") + old
+    assert not rv.is_public_stamp(art_row(pub, vid, "json"))
+    again = art(pub, vid, "json")
+    assert again.content == first.content and rv.is_public_stamp(art_row(pub, vid, "json"))
+
+
+@pytest.mark.parametrize("fmt", ["md", "pdf"])
+def test_public_renderers_announce_withheld_aggregates_instead_of_zero(pub, fmt):
+    vid = generate(pub, title="Public", confidentiality="public")["version_id"]
+    txt = artifact_text(fmt, art(pub, vid, fmt).content) if fmt == "md" else None
+    if txt is None:
+        from app.reports.render import markdown as mdr
+        txt = mdr.render_markdown(version(pub, vid)["content"])
+    assert "None" not in txt.split("## 2.")[0] and "withheld in a public report" in txt
+    assert "Unconfirmed hypotheses: " not in txt and "Decisions recorded: " not in txt and "Overall score" not in txt
+
+
+def test_internal_report_still_shows_aggregates_and_scores(pub):
+    vid = generate(pub, title="Interne", confidentiality="internal")["version_id"]
+    c = version(pub, vid)["content"]
+    s = c["executive_summary"]
+    assert s["hypotheses_count"] == 1 and s["rejected_count"] == 1 and c["scorecard"]["status"] != "withheld"
+    assert "Unconfirmed hypotheses: 1" in artifact_text("md", art(pub, vid, "md").content)
+
+
+def test_public_metrics_carry_no_counts_and_withhold_gap_population_metrics():
+    """Revue Opus : T4 (dénominateur = toutes les lacunes jugées), T2 (citations), T5 et T3 recoupent les totaux retenus ; aucun décompte
+    (numérateur/dénominateur/intervalle/kappa/appels LLM) n'est publié, même pour les métriques conservées."""
+    full = {"status": "computed", "value": 0.5, "passed": True, "threshold": 0.4, "numerator": 3, "denominator": 6,
+            "confidence_interval": [0.2, 0.8], "llm_calls": 12, "kappa": 0.7, "wall_seconds": 3.0, "text": "computed value", "reason": None}
+    out = public._metrics({k: dict(full) for k in ("T1", "T2", "T3", "T4", "T5", "T6")})
+    for k in ("T2", "T3", "T4", "T5"):
+        assert out[k] == {"status": "not_computed", "value": None, "passed": None, "reason": public.WITHHELD, "text": "not computed"}
+    for k in ("T1", "T6"):
+        assert out[k]["value"] == 0.5 and not {"numerator", "denominator", "confidence_interval", "llm_calls", "kappa", "wall_seconds"} & set(out[k])
+    assert public._metrics({"T4": dict(full)}) == public._metrics(public._metrics({"T4": dict(full)}))   # idempotent

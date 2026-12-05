@@ -173,6 +173,8 @@ To apply the migrations without starting the server, run from `backend/`:
 .venv/bin/python -m alembic upgrade head
 ```
 
+**Before upgrading an existing installation, copy `<data dir>/db/alerte.sqlite` (and its `-wal` / `-shm` files, with the server stopped).** Revision `0005_token_parent` adds one nullable column, `access_token.parent_token_id`, which records which token created which (revoking a parent then revokes all its descendants; tokens created before the revision have an unknown parent and keep working as roots). The migration is additive and runs automatically at the next start; code older than this revision cannot run on a database that has been migrated, so restore the copy if you go back.
+
 The installation does not provide knowledge bases (the source PDFs are not in the repository) and does not install any model.
 
 ## 4. Configure the backend

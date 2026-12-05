@@ -60,9 +60,9 @@ def test_observer_is_read_only_and_public_only(world):
     world.runtime.script = lambda c: Behavior(messages=[PostedMessage("OPS", "INFO", "x")]) if c.seat_code == "MET" else None
     ex_id = world.new_exercise()
     world.run(ex_id)
-    obs = world.obs
+    obs = world.observer(ex_id)
     assert world.client.get(f"{API}/exercises/{ex_id}", headers=obs).status_code == 200
-    assert world.client.get(f"{API}/exercises", headers=obs).status_code == 200
+    assert [e["id"] for e in world.client.get(f"{API}/exercises", headers=obs).json()] == [ex_id]
     assert world.client.get(f"{API}/exercises/{ex_id}/decisions", headers=obs).json()
     for method, path, kw in (
             ("post", f"/exercises/{ex_id}/commands", {"json": {"kind": "stop"}}), ("post", "/exercises", {"json": {}}),

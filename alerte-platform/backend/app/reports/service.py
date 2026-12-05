@@ -269,7 +269,7 @@ def publish(session: Session, workspace_id: str, version_id: str) -> ReportVersi
 # --------------------------------------------------------------------------- rendus
 def _render(fmt: str, content: dict[str, Any], content_sha: str, pdf_renderer: Any = None, is_public: bool = False) -> tuple[bytes, str]:
     """(octets, TAMPON `moteur@version`) — le tampon est conservé dans `report_artifact.renderer` et décide de la validité du cache.
-    `content` est le contenu EFFECTIF (déjà projeté si public) ; un rendu public porte la marque `~public-1` dans son tampon."""
+    `content` est le contenu EFFECTIF (déjà projeté si public) ; un rendu public porte la marque `~public-3` dans son tampon."""
     if fmt == "md":
         return md.render_markdown(content).encode("utf-8"), renderer_versions.stamp("md", public=is_public)
     if fmt == "json":

@@ -233,3 +233,31 @@ def test_human_legal_question_is_bounded_by_the_exercise_budget(world):
     with session_scope(world.ctx.session_factory) as s:  # une extension accordée à la reprise le rouvre
         s.get(Exercise, ex_id).budget_extra = 5
     assert world.client.post(f"{API}/seats/me/ask-legal", json={"question": "Now?"}, headers=player).status_code == 200
+
+
+def test_human_rejections_are_traced_in_the_ledger_without_free_text_and_bounded(world):
+    """Phase D : un refus (décision invalide, citation non vérifiée, message invalide) n'était pas écrit (transaction annulée) ; il laisse
+    maintenant un ERROR d'audit borné (codes et noms de champs seulement), et l'état de la tâche reste inchangé."""
+    ex_id, player = setup_human(world)
+    secret = "TEXTE-LIBRE-DU-JOUEUR-À-NE-PAS-JOURNALISER"
+    r = world.client.post(f"{API}/seats/me/decision", json=decision_body(rationale=secret), headers=player)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "decision.citation_failed"
+    r = world.client.post(f"{API}/seats/me/decision", json=decision_body(legal_basis=[], rationale=secret), headers=player)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "decision.invalid"
+    r = world.client.post(f"{API}/seats/me/post", headers=player, json={"to": "MET", "msg_type": "INFO", "body": secret})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "post.invalid"
+    rej = [e for e in world.ledger(ex_id) if e["type"] == "ERROR" and e["payload"].get("component") == "human_input"]
+    assert [e["payload"]["message"] for e in rej] == ["decision.citation_failed", "decision.invalid", "post.invalid"]
+    assert rej[0]["payload"]["reasons"] == ["not_retrieved"] and rej[0]["payload"]["failed"] == 1
+    assert rej[1]["payload"]["fields"] == ["legal_basis"] and rej[2]["payload"]["fields"] == ["to"]
+    assert all(e["actor"] == "human:Human MET" and e["visibility"] == "audit" for e in rej)
+    assert secret not in str([e["payload"] for e in rej])
+    assert task(world, player) is not None and not [e for e in world.ledger(ex_id) if e["type"] == "DECISION"]
+    # borne : au plus 10 refus journalisés par tâche, le compteur continue
+    for _ in range(12):
+        assert world.client.post(f"{API}/seats/me/decision", json=decision_body(legal_basis=[]), headers=player).status_code == 422
+    rej = [e for e in world.ledger(ex_id) if e["type"] == "ERROR" and e["payload"].get("component") == "human_input"]
+    assert len(rej) == 10 and task(world, player)["usage"]["rejections"] == 15
+    # les refus n'empêchent pas la suite : une fois le chunk récupéré, la même décision est enregistrée
+    world.client.post(f"{API}/seats/me/search", json={"query": "alerts"}, headers=player)
+    assert world.client.post(f"{API}/seats/me/decision", json=decision_body(), headers=player).status_code == 200

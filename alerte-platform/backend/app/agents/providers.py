@@ -22,6 +22,7 @@ from ..contracts import LLMMessage, RawCompletion
 from ..core.canonical_json import canonical_bytes, sha256_hex
 from ..core.config import Settings
 from . import endpoints
+from .pinned import EndpointRefused, pinned_client
 
 
 class ProviderError(Exception):
@@ -122,7 +123,7 @@ class OpenAICompatProvider:
     uses_step_key = False
 
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None, timeout_s: float = 120.0,
-                 extra_body: dict[str, Any] | None = None) -> None:
+                 extra_body: dict[str, Any] | None = None, transport: httpx.BaseTransport | None = None) -> None:
         try:
             endpoints.check_url(base_url)
         except ValueError as exc:
@@ -135,6 +136,7 @@ class OpenAICompatProvider:
         self.model = model
         self.api_key = api_key
         self.timeout_s = timeout_s
+        self._transport = transport   # None = connexion ÉPINGLÉE (agents/pinned.py) ; injectable pour les tests
 
     @property
     def url(self) -> str:
@@ -173,17 +175,22 @@ class OpenAICompatProvider:
         last = "no response"
         t0 = time.monotonic()
         try:
-            endpoints.check_url(self.base_url)  # re-contrôle avant chaque appel (résolution DNS comprise)
+            endpoints.check_url(self.base_url)  # contrôle préalable (message clair) ; la garantie est la connexion épinglée ci-dessous
         except ValueError as exc:
             raise ProviderUnavailable(str(exc)) from exc
         for strat in strategies:
             try:
-                resp = httpx.post(self.url, json=self._payload(strat, messages, schema, temperature, max_tokens),
-                                  headers=headers, timeout=httpx.Timeout(self.timeout_s), follow_redirects=False)
+                # une résolution validée = l'adresse utilisée (anti DNS rebinding) ; aucune redirection ; aucun proxy d'environnement
+                with pinned_client(httpx.Timeout(self.timeout_s), self._transport) as client:
+                    resp = client.post(self.url, json=self._payload(strat, messages, schema, temperature, max_tokens), headers=headers)
             except httpx.TimeoutException as exc:
                 raise ProviderUnavailable(f"timed out ({self.timeout_s}s)") from exc
             except httpx.HTTPError as exc:
+                if isinstance(exc.__cause__, EndpointRefused):
+                    raise ProviderUnavailable(str(exc.__cause__)) from exc
                 raise ProviderUnavailable(f"network error: {type(exc).__name__}") from exc
+            if 300 <= resp.status_code < 400:   # jamais suivie : une redirection pourrait mener vers une destination non contrôlée
+                raise ProviderUnavailable("redirect refused (a model server must answer directly)")
             if resp.status_code >= 500:
                 raise ProviderUnavailable(f"HTTP {resp.status_code} from provider")
             if resp.status_code in (401, 403):
@@ -386,16 +393,16 @@ class ProfileSpec:
 def _env_file_value(name: str) -> str | None:
     """Valeur d'une variable déclarée dans le fichier `.env` du backend (relu s'il change) : permet aux profils de
     modèle de désigner un serveur supplémentaire (ex. ALERTE_LLM_AWS_BASE_URL) sans redémarrer l'application."""
-    from pathlib import Path
-
     from dotenv import dotenv_values
-    path = Path(".env")
+
+    from ..core.config import default_env_file
+    path = default_env_file()   # même fichier que `Settings` : indépendant du répertoire courant
     try:
-        mtime = path.stat().st_mtime
+        key = (str(path), path.stat().st_mtime)
     except OSError:
         return None
-    if _ENV_CACHE.get("mtime") != mtime:
-        _ENV_CACHE.update(mtime=mtime, values=dotenv_values(path))
+    if _ENV_CACHE.get("key") != key:
+        _ENV_CACHE.update(key=key, values=dotenv_values(path))
     v = (_ENV_CACHE.get("values") or {}).get(name)
     return v.strip() if isinstance(v, str) and v.strip() else None
 

@@ -75,7 +75,7 @@ def test_gap_review_rows_cannot_be_updated_or_deleted(env, gap):
 
 
 def test_reviews_are_facilitator_only_and_observer_sees_only_confirmed_findings(env, gap):
-    obs, aud = env.token("observer"), env.token("auditor")
+    obs, aud = env.token("observer", exercise_id="EX1"), env.token("auditor")
     assert env.client.post(f"{API}/gaps/{gap['id']}/reviews", json={"action": "confirm"}, headers=obs).status_code == 403
     assert env.client.post(f"{API}/gaps/{gap['id']}/reviews", json={"action": "confirm"}, headers=aud).status_code == 403
     assert env.gaps(headers=obs) == [] and len(env.gaps(headers=aud)) == 1
@@ -83,8 +83,7 @@ def test_reviews_are_facilitator_only_and_observer_sees_only_confirmed_findings(
     review(env, gap["id"], "confirm", comment="ok")
     assert len(env.gaps(headers=obs)) == 1
     assert env.client.get(f"{API}/gaps/{gap['id']}", headers=obs).status_code == 200
-    tok = env.client.post(f"{API}/tokens", json={"role": "player"}, headers=env.owner).json()["token"]
-    assert env.client.get(f"{API}/gaps", headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+    assert env.client.get(f"{API}/gaps", headers=env.token("player", exercise_id="EX1")).status_code == 403
 
 
 def test_hypotheses_are_hidden_from_observers_even_if_confirmed(env):
@@ -94,7 +93,7 @@ def test_hypotheses_are_hidden_from_observers_even_if_confirmed(env):
     env.detect("EX1")
     h = env.gaps(basis="hypothesis")[0]
     review(env, h["id"], "confirm", comment="plausible")
-    assert env.gaps(headers=env.token("observer"), basis="hypothesis") == []
+    assert env.gaps(headers=env.token("observer", exercise_id="EX1"), basis="hypothesis") == []
 
 
 def test_patch_is_journaled_and_severity_needs_a_reason_and_basis_cannot_be_raised(env, gap):

@@ -43,7 +43,11 @@ def visible_to(g: Gap, role: str) -> bool:
 
 
 # --------------------------------------------------------------------------- lecture
-def get_gap(session: Session, workspace_id: str, gap_id: str, role: str = "owner") -> Gap:
+INTERNAL_ROLE = "owner"  # les appels INTERNES (routes réservées au facilitateur, après `_gap`) le disent explicitement : plus de privilège par défaut
+
+
+def get_gap(session: Session, workspace_id: str, gap_id: str, role: str) -> Gap:
+    """`role` est OBLIGATOIRE (aucun défaut) : un appel qui oublie le principal échoue au lieu d'obtenir tous les droits."""
     g = session.scalar(select(Gap).where(Gap.id == gap_id, Gap.workspace_id == workspace_id))
     if g is None or not visible_to(g, role):
         raise NotFound("gap not found")
@@ -143,7 +147,7 @@ def gap_detail_parts(session: Session, g: Gap) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- revue humaine
 def review(session: Session, workspace_id: str, gap_id: str, principal: Any, body: ReviewIn) -> GapReview:
-    g = get_gap(session, workspace_id, gap_id)
+    g = get_gap(session, workspace_id, gap_id, INTERNAL_ROLE)
     comment = (body.comment or "").strip() or None
     if body.action in REASON_REQUIRED and not comment:
         raise Unprocessable("a reason is required to dispute or reject", code="gap.review.reason_required")
@@ -164,7 +168,7 @@ def review(session: Session, workspace_id: str, gap_id: str, principal: Any, bod
 
 
 def patch_gap(session: Session, workspace_id: str, gap_id: str, principal: Any, body: GapPatch) -> Gap:
-    g = get_gap(session, workspace_id, gap_id)
+    g = get_gap(session, workspace_id, gap_id, INTERNAL_ROLE)
     changes = body.model_dump(exclude_unset=True, exclude={"reason"})
     diff = {k: {"from": getattr(g, k), "to": v} for k, v in changes.items() if getattr(g, k) != v}
     if not diff:
@@ -220,7 +224,7 @@ def list_references(session: Session, workspace_id: str, *, jurisdiction: str | 
 
 def link_reference(session: Session, workspace_id: str, gap_id: str, reference_id: str, fit_note: str | None,
                    fit_score: float | None) -> GapReference:
-    g = get_gap(session, workspace_id, gap_id)
+    g = get_gap(session, workspace_id, gap_id, INTERNAL_ROLE)
     ref = session.scalar(select(InternationalReference).where(InternationalReference.id == reference_id,
                                                               InternationalReference.workspace_id == workspace_id))
     if ref is None:
@@ -263,7 +267,7 @@ def patch_gap_reference(session: Session, workspace_id: str, ref_id: str, **chan
 
 
 def suggest_references(session: Session, workspace_id: str, gap_id: str) -> list[dict[str, Any]]:
-    g = get_gap(session, workspace_id, gap_id)
+    g = get_gap(session, workspace_id, gap_id, INTERNAL_ROLE)
     linked = set(session.scalars(select(GapReference.reference_id).where(GapReference.gap_id == g.id)))
     out = []
     for r in list_references(session, workspace_id):
@@ -277,7 +281,7 @@ def suggest_references(session: Session, workspace_id: str, gap_id: str) -> list
 
 # --------------------------------------------------------------------------- plan d'amélioration
 def add_improvement(session: Session, workspace_id: str, gap_id: str, data: ImprovementIn) -> ImprovementAction:
-    g = get_gap(session, workspace_id, gap_id)
+    g = get_gap(session, workspace_id, gap_id, INTERNAL_ROLE)
     if data.owner_institution_id:
         ws_service.get_institution(session, workspace_id, data.owner_institution_id)
     row = ImprovementAction(workspace_id=workspace_id, gap_id=g.id, **data.model_dump())
@@ -287,7 +291,7 @@ def add_improvement(session: Session, workspace_id: str, gap_id: str, data: Impr
 
 
 def list_improvements(session: Session, workspace_id: str, gap_id: str) -> list[ImprovementAction]:
-    g = get_gap(session, workspace_id, gap_id)
+    g = get_gap(session, workspace_id, gap_id, INTERNAL_ROLE)
     return list(session.scalars(select(ImprovementAction).where(ImprovementAction.gap_id == g.id).order_by(ImprovementAction.created_at)))
 
 

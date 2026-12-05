@@ -82,7 +82,7 @@ def test_snapshot_requires_auditor_and_launch(world):
     ex_id = world.new_exercise()
     assert world.client.get(f"{API}/exercises/{ex_id}/snapshot", headers=world.aud).status_code == 409
     assert world.client.get(f"{API}/exercises/{ex_id}/snapshot", headers=world.fac).status_code == 403
-    assert world.client.get(f"{API}/exercises/{ex_id}/snapshot", headers=world.obs).status_code == 403
+    assert world.client.get(f"{API}/exercises/{ex_id}/snapshot", headers=world.observer(ex_id)).status_code == 403
 
 
 def test_search_scope_is_built_from_snapshot_only(world):

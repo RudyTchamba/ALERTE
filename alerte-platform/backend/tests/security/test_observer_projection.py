@@ -83,7 +83,7 @@ def w(client, app, owner) -> W:
         return auth(r.json()["token"])
     w.tok = tok
     w.obs, w.fac, w.aud = tok("observer", exercise_id=w.ex), tok("facilitator"), tok("auditor")
-    w.bare_player = tok("player")                      # joueur non lié : public seulement
+    w.bare_player = tok("player", exercise_id=w.ex)      # joueur lié à l'exercice mais SANS siège : public seulement
     return w
 
 
@@ -147,7 +147,9 @@ def test_public_ledger_is_projected_for_observer_and_unbound_player(w):
         assert d["legal_basis"] == [{"chunk_id": "c1", "article": "Art. 4", "check": "pass"}]
         assert not ({"rationale", "options_considered", "gap_flags", "author", "action"} & set(d))
         assert by["DECISION"]["actor"] == "human"
-        assert "fault_mode" not in by["INJECT"]["payload"] and by["INJECT"]["payload"]["title"] == "Crue"
+        inj = by["INJECT"]["payload"]   # ni titre, ni corps, ni destinataires, ni étiquettes, ni mode de panne : un événement existe, c'est tout
+        assert inj == {"inject_ref": "I1", "seq": 1, "redacted": True}
+        assert "Crue" not in r.text and "Pluie" not in r.text
         assert by["STATE"]["payload"] == {"from": "running", "to": "completed", "redacted": True}
         assert by["BOARD"]["payload"] == {"redacted": True}  # type absent de la liste blanche : fail-closed
 
@@ -157,6 +159,7 @@ def test_internal_ledger_is_untouched(w):
         by = {e["type"]: e for e in _ledger(w, h).json()}
         assert by["DECISION"]["payload"]["rationale"] == S + "rationale" and by["DECISION"]["actor"].startswith("human:")
         assert by["INJECT"]["payload"]["fault_mode"] == S + "fault" and by["STATE"]["payload"]["reason"] == S + "reason"
+        assert by["INJECT"]["payload"]["title"] == "Crue" and by["INJECT"]["payload"]["body"] == "Pluie"   # rôles internes : accès normal
 
 
 def test_sse_is_projected_for_public_views_only(w):
@@ -169,6 +172,8 @@ def test_sse_is_projected_for_public_views_only(w):
         txt = frames(p)
         _assert_clean(txt)
         assert '"redacted":true' in txt and "ACT1" in txt
+        assert "Crue" not in txt and "Pluie" not in txt   # SSE : ni titre ni corps d'inject
+    assert "Pluie" in frames(fac)
     assert S + "rationale" in frames(fac)
 
 
@@ -217,3 +222,28 @@ def test_countries_and_institutions_free_text_is_hidden_from_public_roles(w):
     for h in (w.fac, w.aud):
         assert S + "country-notes" in w.client.get(f"{API}/countries/{c['id']}", headers=h).text
         assert S + "inst-desc" in w.client.get(f"{API}/institutions/{i['id']}", headers=h).text
+
+
+def test_sweep_every_route_reachable_by_an_observer_or_unseated_player_carries_no_free_text(w):
+    """Phase B — balayage de TOUTES les routes GET atteignables par un jeton public (liste tirée de l'application, pas recopiée) : aucune
+    sentinelle de texte libre, ni titre/corps d'inject (« Crue », « Pluie »), ni nom de personne, ni empreinte de lacune."""
+    from tests.security.route_inventory import inventory
+    country = w.client.post(f"{API}/countries", json={"name": "Pays", "notes": S + "country-notes"}, headers=w.owner).json()["id"]
+    inst = w.client.post(f"{API}/institutions", json={"code": "INS", "name": "Inst", "description": S + "inst-desc"}, headers=w.owner).json()["id"]
+    ids = {"exercise_id": w.ex, "gap_id": w.gid, "country_id": country, "institution_id": inst}
+    swept = 0
+    for (method, path), roles in sorted(inventory(w.client.app).items()):
+        if method != "GET" or not roles or not ({"observer"} & set(roles)):
+            continue
+        url = path
+        for k, v in ids.items():
+            url = url.replace("{" + k + "}", v)
+        assert "{" not in url, path
+        params = {"seat": "MET"} if path.endswith("/inbox") else ({"a": w.gid, "b": w.gid} if path == "/gaps/compare" else {})
+        for h in (w.obs, w.bare_player):
+            r = w.client.get(f"{API}{url}", headers=h, params=params)
+            assert r.status_code in (200, 403, 404, 409, 422), (path, r.status_code)
+            for needle in (S, "Crue", "Pluie", "INJ-SECRET", "0" * 16):
+                assert needle not in r.text, (path, needle, r.text[:200])
+            swept += r.status_code == 200
+    assert swept >= 6

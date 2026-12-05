@@ -17,7 +17,7 @@ from app.core.ids import new_id
 from app.gaps.models import Gap, ImprovementAction
 from app.reports.models import Report, ReportVersion
 from app.simulation.models import Exercise
-from tests.conftest import auth
+from tests.conftest import auth, raw_token
 
 API = "/api/v1"
 
@@ -272,8 +272,9 @@ def test_exercise_scoped_routes_of_other_modules_refuse_a_bound_token(w):
 def test_bound_facilitator_can_only_mint_tokens_for_its_own_exercise(w):
     ok = w.client.post(f"{API}/tokens", json={"role": "observer"}, headers=w.fac1)
     assert ok.status_code == 201 and ok.json()["info"]["exercise_id"] == w.a1  # jamais un jeton d'espace
-    same = w.client.post(f"{API}/tokens", json={"role": "auditor", "exercise_id": w.a1}, headers=w.fac1)
+    same = w.client.post(f"{API}/tokens", json={"role": "player", "exercise_id": w.a1}, headers=w.fac1)
     assert same.status_code == 201
+    assert w.client.post(f"{API}/tokens", json={"role": "auditor", "exercise_id": w.a1}, headers=w.fac1).status_code == 403  # jamais plus de pouvoirs
     assert w.client.post(f"{API}/tokens", json={"role": "observer", "exercise_id": w.a2}, headers=w.fac1).status_code == 403
     assert w.client.post(f"{API}/tokens", json={"role": "owner"}, headers=w.fac1).status_code == 403
     # le jeton créé est réellement lié : il n'ouvre pas A2
@@ -293,13 +294,14 @@ def test_token_creation_is_fail_closed_without_the_guard_service(w):
     w.ctx.services.pop("exercise_guard")
     with pytest.raises(RuntimeError):
         w.client.post(f"{API}/tokens", json={"role": "observer", "exercise_id": w.a1}, headers=w.owner)
-    assert w.client.post(f"{API}/tokens", json={"role": "observer"}, headers=w.owner).status_code == 201  # non lié : inchangé
+    assert w.client.post(f"{API}/tokens", json={"role": "observer"}, headers=w.owner).status_code == 422  # un observateur est toujours lié (A1)
+    assert w.client.post(f"{API}/tokens", json={"role": "auditor"}, headers=w.owner).status_code == 201  # rôle d'espace non lié : inchangé
 
 
 def test_revocation_rules(w):
     other = w.client.post(f"{API}/tokens", json={"role": "observer", "exercise_id": w.a2}, headers=w.owner).json()["info"]["id"]
     mine = w.client.post(f"{API}/tokens", json={"role": "observer", "exercise_id": w.a1}, headers=w.owner).json()["info"]["id"]
-    wide = w.client.post(f"{API}/tokens", json={"role": "observer"}, headers=w.owner).json()["info"]["id"]
+    wide = w.client.post(f"{API}/tokens", json={"role": "auditor"}, headers=w.owner).json()["info"]["id"]
     assert w.client.delete(f"{API}/tokens/{other}", headers=w.fac1).status_code == 403   # autre exercice
     assert w.client.delete(f"{API}/tokens/{wide}", headers=w.fac1).status_code == 403    # jeton d'espace
     assert w.client.delete(f"{API}/tokens/{mine}", headers=w.fac1).status_code == 204
@@ -331,14 +333,15 @@ def test_unbound_player_reads_only_public_ledger_events_and_no_board(w):
         led.append(s, w.a1, EventType.INJECT, "coord", {"k": "pub"}, visibility=Visibility.PUBLIC)
         led.append(s, w.a1, EventType.LLM_CALL, "seat:A", {"k": "seat"}, visibility=Visibility.SEAT, seat_id="SEAT-A")
         led.append(s, w.a1, EventType.LLM_CALL, "seat:B", {"k": "audit"}, visibility=Visibility.AUDIT)
-    bare = w.tok("player")                                   # ni exercice ni siège
+    bare = raw_token(w.client.app, "player", exercise_id=None)   # ANCIEN jeton sans exercice ni siège (n'est plus créable)
     seat_only = w.tok("player", exercise_id=w.a1)            # exercice sans siège
     bound = w.tok("player", exercise_id=w.a1, seat_id="SEAT-A")
     def keys(h):  # noqa: ANN001, ANN202
         r = w.client.get(f"{API}/exercises/{w.a1}/ledger", headers=h)
         assert r.status_code == 200, r.text
         return [e["type"] if e["visibility"] == "public" else e["payload"]["k"] for e in r.json()]
-    assert keys(bare) == ["INJECT"] and keys(seat_only) == ["INJECT"]   # public seulement (charge utile projetée)
+    assert w.client.get(f"{API}/exercises/{w.a1}/ledger", headers=bare).status_code == 403   # ancien jeton non lié : inerte (A1)
+    assert keys(seat_only) == ["INJECT"]                                 # public seulement (charge utile projetée)
     assert keys(bound) == ["INJECT", "seat"]
     assert w.client.get(f"{API}/exercises/{w.a1}/board", headers=bare).status_code == 403
     assert w.client.get(f"{API}/exercises/{w.a1}/board", headers=seat_only).status_code == 403
@@ -361,7 +364,8 @@ def test_open_stream_closes_when_its_token_is_revoked(w, monkeypatch):
 
 def test_stream_token_of_an_unbound_player_carries_no_seat(w):
     from app.simulation import sse
-    p = Principal(workspace_id=w.ws, role="player", token_id="t", seat_id="SEAT-A")  # jeton non lié à un exercice
+    real = w.client.post(f"{API}/tokens", json={"role": "auditor"}, headers=w.owner).json()["info"]["id"]  # jeton d'origine VIVANT (contrôlé à l'ouverture)
+    p = Principal(workspace_id=w.ws, role="player", token_id=real, seat_id="SEAT-A")  # (ancien) jeton non lié à un exercice
     with session_scope(w.ctx.session_factory) as s:
         plain = sse.issue_token(s, p, w.a1)["stream_token"]
     with session_scope(w.ctx.session_factory) as s:

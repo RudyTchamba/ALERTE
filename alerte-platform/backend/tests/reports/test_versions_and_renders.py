@@ -146,7 +146,7 @@ def test_pdf_is_real_with_expected_fields_and_recorded_hash(rep):
         assert needle in flat, needle
     assert r.headers["x-content-sha256"] == hashlib.sha256(r.content).hexdigest()
     art = next(a for a in version(rep, vid)["artifacts"] if a["format"] == "pdf")
-    assert art["sha256"] == hashlib.sha256(r.content).hexdigest() and art["bytes"] == len(r.content) and art["renderer"] == "weasyprint" and art["renderer_stamp"].startswith("weasyprint@pdf-2+")
+    assert art["sha256"] == hashlib.sha256(r.content).hexdigest() and art["bytes"] == len(r.content) and art["renderer"] == "weasyprint" and art["renderer_stamp"].startswith("weasyprint@pdf-3+")
     assert artifact(rep, vid, "pdf").content == r.content  # cache par hash du contenu
 
 
