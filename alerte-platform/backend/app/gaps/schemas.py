@@ -82,6 +82,7 @@ class GapOut(ORM):
     section: str = "findings"          # findings | hypotheses (règle de promotion, doc 09 §9.3)
     reference_status: dict = {}
     created_at: dt.datetime
+    redacted: bool = False             # vrai : projection PUBLIQUE (jeton observateur) — champs internes neutralisés
 
 
 class ReferenceOut(ORM):

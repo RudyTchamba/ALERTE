@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import timeline_view as tlv
+
 SEV = {3: "3 (life/rights)", 2: "2 (delay/coordination)", 1: "1 (inconvenience)"}
 
 
@@ -39,6 +41,7 @@ def _finding(f: dict[str, Any], out: list[str], n: str) -> None:
 def render_markdown(c: dict[str, Any]) -> str:
     cv, led = c["cover"], c["cover"]["ledger"]
     ver = led.get("verify") or {}
+    pub = cv.get("confidentiality") == "public"   # rapport public : les agrégats écartés sont ANNONCÉS « non publiés », jamais 0 ni vide
     out: list[str] = []
     if c.get("banner"):
         out += [f"> **{c['banner']}** — exercise without a live AI model; read accordingly (see §3 and §11).", ""]
@@ -60,8 +63,10 @@ def render_markdown(c: dict[str, Any]) -> str:
     else:
         out += [f"- Findings: **{s['findings_count']}** (severity 3: {s['findings_by_severity']['3']}, 2: {s['findings_by_severity']['2']}, 1: {s['findings_by_severity']['1']})",
                 f"- Statuses: {', '.join(f'{k} {v}' for k, v in sorted(s['findings_by_status'].items())) or '—'}",
+                "- Unconfirmed hypotheses and rejected gaps: withheld in a public report" if pub else
                 f"- Unconfirmed hypotheses: {s['hypotheses_count']} · rejected gaps (excluded from summary): {s['rejected_count']}"]
-    out += [f"- Decisions recorded: {s['decisions_count']} · {s['citations_text']}", ""]
+    out += ["- Decisions recorded and citation checks: withheld in a public report", ""] if pub else \
+           [f"- Decisions recorded: {s['decisions_count']} · {s['citations_text']}", ""]
     out += [f"  - {h}" for h in s["highlights"]] + [""]
     x = c["context"]
     out += ["## 2. Exercise context", "",
@@ -83,7 +88,7 @@ def render_markdown(c: dict[str, Any]) -> str:
     for i, f in enumerate(c["findings"], 1):
         _finding(f, out, f"4.{i}")
     out += ["## 5. Unconfirmed hypotheses (agents)", "", "These items are NOT findings: no evidence independent of an agent.", ""]
-    out += [] if c["hypotheses"] else ["No hypotheses.", ""]
+    out += [] if c["hypotheses"] else (["Withheld in a public report.", ""] if pub else ["No hypotheses.", ""])
     for i, f in enumerate(c["hypotheses"], 1):
         _finding(f, out, f"5.{i}")
     out += ["## 6. International references and precedents", ""]
@@ -99,13 +104,15 @@ def render_markdown(c: dict[str, Any]) -> str:
     r_ = c["reviews"]
     out += ["", "## 8. Human validations and disputes", "",
             "Summary: " + (", ".join(f"{k} {v}" for k, v in sorted(r_["by_status"].items())) or "no gaps") + ".",
-            "Reality labels: " + (", ".join(f"{k} {v}" for k, v in sorted(r_["by_reality_label"].items())) or "none") + ".", "",
+            "Reality labels: " + ("withheld in a public report" if pub else (", ".join(f"{k} {v}" for k, v in sorted(r_["by_reality_label"].items())) or "none")) + ".", "",
             "| Gap | Reviewer | Action | From → To | Reality | Comment |", "|---|---|---|---|---|---|"]
     out += [f"| {_c(h['gap_title'])} | {_c(h['reviewer'])} | {_c(h['action'])} | {_c(h['from_status'])} → {_c(h['to_status'])} | {_c(h['reality_label'])} | {_c(h['comment'])} |"
             for h in r_["history"]]
     sc = c["scorecard"]
     out += ["", "## 9. Scorecard (13 ITU AI Readiness dimensions)", ""]
-    if sc["status"] == "not_available":
+    if sc["status"] == "withheld":
+        out += ["Scorecard withheld in a public report.", ""]
+    elif sc["status"] == "not_available":
         out += ["Scorecard not available.", ""]
     else:
         out += [f"Overall score: {'not assessed' if sc['overall_score'] is None else round(sc['overall_score'], 2)} "
@@ -130,6 +137,10 @@ def render_markdown(c: dict[str, Any]) -> str:
     cov = a["kb_coverage"] or {}
     out += ["", f"Document coverage: {cov.get('present')}/{cov.get('expected')}" + (f" (missing: {', '.join(cov.get('missing') or [])})" if cov.get("missing") else ""), "",
             "### A3. Ledger verification", "", f"- Result: {'intact' if ver.get('ok') else 'failed'}; head seq {led.get('head_seq')} `{led.get('head_hash')}`",
-            "", "### A4. Rejected gaps (excluded from summary)", ""] + [f"- `{g['id']}` {g['title']}" for g in a["rejected_gaps"]]
+            "", "### A4. Rejected gaps (excluded from summary)", ""] + (
+        ["Withheld in a public report."] if pub else [f"- `{g['id']}` {g['title']}" for g in a["rejected_gaps"]])
+    tl_view = tlv.build_view(c.get("decision_timeline"), c.get("language"), (c.get("cover") or {}).get("confidentiality") == "public")
+    if tl_view is not None:           # contenu /1 : aucune section ajoutée, sortie identique
+        out += tlv.render_markdown_section(tl_view)
     out += ["", "---", f"Render derived from the structured JSON (version {cv['version_no']}). Ledger head: seq {led.get('head_seq')} `{led.get('head_hash')}`.", ""]
     return "\n".join(out)

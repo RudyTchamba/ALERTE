@@ -30,5 +30,6 @@
     "ledger": "Le registre de l'exercice est intact ({{n}} événements vérifiés)",
     "anchor": "Le document est rattaché au bon état du registre"
   },
-  "disclaimer": "Projet rédigé par une IA à partir d'un exercice simulé. Il doit être examiné par des juristes avant toute suite."
+  "disclaimer": "Projet rédigé par une IA à partir d'un exercice simulé. Il doit être examiné par des juristes avant toute suite.",
+  "withheld": "Ce document n'est pas publiable : la lacune concernée n'est pas confirmée. Seule la vérification d'intégrité est affichée."
 }

@@ -5,6 +5,7 @@ pydantic
 pydantic-settings
 sqlalchemy
 alembic
+httpcore
 httpx
 python-multipart
 chromadb

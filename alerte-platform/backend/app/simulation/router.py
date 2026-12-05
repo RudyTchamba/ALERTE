@@ -27,23 +27,34 @@ def mgr_of(ctx: AppContext) -> SimulationManager:
 
 
 # --------------------------------------------------------------------------- exercices
+def _public_settings(p: Principal, out: dict[str, Any]) -> dict[str, Any]:
+    """LISTE BLANCHE par rôle : l'animateur/auditeur/propriétaire voient tout ; le joueur lié ne reçoit que le délai de décision de son
+    siège ; l'observateur (jeton public) aucun réglage. Aucune clé inconnue (ajoutée plus tard) n'est jamais exposée par défaut."""
+    if p.role in ("owner", "facilitator", "auditor") or not isinstance(out.get("settings"), dict):
+        return out
+    allowed = ("human_deadline_s",) if p.role == "player" else ()
+    return {**out, "settings": {k: v for k, v in out["settings"].items() if k in allowed}}
+
+
 @router.post("/exercises", status_code=201, tags=["simulation"])
 def create_exercise(body: schemas.ExerciseCreate | None = None, from_: str | None = Query(default=None, alias="from"),
                     p: Principal = Depends(FAC), session: Session = Depends(get_session),
                     ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    if p.exercise_id:  # un jeton lié à un exercice n'en crée pas un autre (sinon : écriture committée PUIS refus 403)
+        raise Forbidden("token bound to an exercise cannot create exercises", code="workspace.forbidden")
     ex_id = service.create_exercise(ctx, mgr_of(ctx), p, body, from_)
     return service.exercise_out(session, service.exercise_guard(session, p, ex_id), with_seats=True)
 
 
 @router.get("/exercises", tags=["simulation"])
 def list_exercises(state: str | None = None, p: Principal = Depends(ANY), session: Session = Depends(get_session)):
-    return [service.exercise_out(session, e, full=p.role != "player") for e in service.list_exercises(session, p, state)]
+    return [_public_settings(p, service.exercise_out(session, e, full=p.role != "player")) for e in service.list_exercises(session, p, state)]
 
 
 @router.get("/exercises/{exercise_id}", tags=["simulation"])
 def get_exercise(exercise_id: str, p: Principal = Depends(ANY), session: Session = Depends(get_session)):
     ex = service.exercise_guard(session, p, exercise_id)
-    return service.exercise_out(session, ex, with_seats=True, full=p.role in ("owner", "facilitator", "auditor"))
+    return _public_settings(p, service.exercise_out(session, ex, with_seats=True, full=p.role in ("owner", "facilitator", "auditor")))
 
 
 @router.delete("/exercises/{exercise_id}", status_code=204, tags=["simulation"])

@@ -79,6 +79,9 @@ def chain_hash(prev_hash: str, canonical: bytes) -> str:
     return sha256_hex(prev_hash.encode("ascii") + b"\n" + canonical)
 
 
+_VERIFY_BATCH = 500   # événements lus par lot pendant `verify`
+
+
 class Ledger:
     """Écriture/lecture/vérification. Instancié avec le dossier des ancres (fichiers JSONL d'ajout seul)."""
 
@@ -159,11 +162,19 @@ class Ledger:
                 result.update(ok=False, first_bad_seq=seq, reason=reason)
             return result
 
+        # Les ancres sont lues AVANT (et non après) le parcours : seules les empreintes des événements ancrés sont gardées en mémoire (au lieu
+        # d'un dictionnaire de TOUS les événements) ; lues avant, une ancre posée pendant le parcours ne peut plus passer pour une troncature.
+        db_anchors = list(session.scalars(select(LedgerAnchor).where(LedgerAnchor.exercise_id == exercise_id)))
+        anchors: list[tuple[int, str]] = [(a.seq, a.hash) for a in db_anchors]
+        anchors += [(a["seq"], a["hash"]) for a in self._file_anchors(exercise_id)]
+        anchored = {seq for seq, _h in anchors}
+
         prev = genesis_hash(exercise_id)
         expected_seq = 1
         by_seq: dict[int, str] = {}
+        # lecture par LOTS (curseur) : la mémoire ne croît plus avec la taille du registre ; résultats identiques
         for ev in session.scalars(select(LedgerEvent).where(LedgerEvent.exercise_id == exercise_id)
-                                  .order_by(LedgerEvent.seq)):
+                                  .order_by(LedgerEvent.seq).execution_options(yield_per=_VERIFY_BATCH)):
             result["checked"] += 1
             if ev.seq != expected_seq:
                 bad(expected_seq, "sequence gap or duplicate")
@@ -176,13 +187,12 @@ class Ledger:
                                                     ev.real_time, ev.visibility, ev.payload))
             if recomputed != ev.canonical:
                 bad(ev.seq, "columns inconsistent with the canonical bytes")
-            by_seq[ev.seq] = ev.hash
+            if ev.seq in anchored:
+                by_seq[ev.seq] = ev.hash
             prev = ev.hash
             expected_seq = ev.seq + 1
             result["head_seq"], result["head_hash"] = ev.seq, ev.hash
 
-        db_anchors = list(session.scalars(select(LedgerAnchor).where(LedgerAnchor.exercise_id == exercise_id)))
-        anchors: list[tuple[int, str]] = [(a.seq, a.hash) for a in db_anchors]
         signed = [a for a in db_anchors if a.signature]
         if signed and self.signer is not None:
             result["signature_key_id"] = self.signer.key_id()
@@ -192,7 +202,6 @@ class Ledger:
                 if not self.signer.verify(exercise_id, a.seq, a.hash, a.signature):
                     result["signatures_ok"] = False
                     bad(a.seq, "invalid anchor signature (anchor modified or different key)")
-        anchors += [(a["seq"], a["hash"]) for a in self._file_anchors(exercise_id)]
         head_seq = result["head_seq"] or 0
         for seq, h in anchors:
             if seq > head_seq:

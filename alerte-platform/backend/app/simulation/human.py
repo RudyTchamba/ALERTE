@@ -118,6 +118,31 @@ def _log(mgr: SimulationManager, s: Session, ex: Exercise, seat: Seat, actor: st
         mgr.w.append(s, ex.id, typ, actor, payload, seat_id=seat.id, sim_time=sim, visibility=vis)
 
 
+MAX_REJECTIONS_LOGGED = 10   # par tâche : borne le volume écrit dans le registre par un humain qui insiste
+
+
+def _reject(mgr: SimulationManager, s: Session, ex: Exercise, seat: Seat, t: HumanTask, code: str, *, fields: list[str] | None = None,
+            reasons: list[str] | None = None, failed: int | None = None) -> None:
+    """Trace un REJET de saisie humaine dans le registre AVANT que l'exception ne annule la transaction : un refus (décision invalide,
+    citation non vérifiée, message invalide) n'est plus invisible pour l'audit. Aucun texte libre : code d'erreur, noms de champs (liste fermée)
+    et codes de raison du vérificateur uniquement. Au plus MAX_REJECTIONS_LOGGED par tâche ; le compteur dépasse la borne sans écrire."""
+    usage = dict(t.usage or {})
+    n = int(usage.get("rejections", 0)) + 1
+    usage["rejections"] = n
+    t.usage = usage
+    if n <= MAX_REJECTIONS_LOGGED:
+        payload: dict[str, Any] = {"component": "human_input", "message": code, "next_action": "rejected", "task_id": t.id,
+                                   "inject_ref": t.inject_ref, "round": t.round, "rejection_no": n}
+        if fields:
+            payload["fields"] = sorted({str(f)[:40] for f in fields})[:10]
+        if reasons:
+            payload["reasons"] = sorted({str(r)[:40] for r in reasons})[:10]
+        if failed is not None:
+            payload["failed"] = failed
+        _log(mgr, s, ex, seat, f"human:{seat.human_name}", [("ERROR", payload, "audit")], None)
+    s.commit()   # le rejet est conservé même si l'appelant lève juste après
+
+
 def search(ctx: Any, mgr: SimulationManager, p: Principal, query: str) -> dict[str, Any]:
     with mgr.write_tx(p.exercise_id or "-") as s:
         ex, seat = resolve_seat(s, p)
@@ -220,6 +245,7 @@ def stage_post(mgr: SimulationManager, p: Principal, body: schemas.PostIn) -> di
         if len(posts) >= MAX_STAGED_POSTS:
             errs.append({"field": "posts", "reason": "too many messages for this activation"})
         if errs:
+            _reject(mgr, s, ex, seat, t, "post.invalid", fields=[e["field"] for e in errs])
             raise Unprocessable("invalid message", code="post.invalid", details={"errors": errs})
         posts.append({"to": body.to, "msg_type": body.msg_type, "body": body.body, "in_reply_to": body.in_reply_to,
                       "reply_status": body.reply_status})
@@ -263,6 +289,7 @@ def submit_decision(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
         if body.outcome != "no_legal_basis_found" and not body.legal_basis:
             errs.append({"field": "legal_basis", "reason": "required unless outcome=no_legal_basis_found"})
         if errs:
+            _reject(mgr, s, ex, seat, t, "decision.invalid", fields=[e["field"] for e in errs])
             raise Unprocessable("invalid decision", code="decision.invalid", details={"errors": errs})
         scope = scope_for_seat(snap, seat.code, "human_seat")
         decision = body.model_dump()
@@ -270,6 +297,7 @@ def submit_decision(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
         checks = citation_check(ctx, decision, list(t.retrieval or []), scope) if body.legal_basis else []
         fails = [{"chunk_id": c["chunk_id"], "reason": c["reason"]} for c in checks if not c["pass"]]
         if fails:
+            _reject(mgr, s, ex, seat, t, "decision.citation_failed", reasons=[str(f["reason"]) for f in fails], failed=len(fails))
             raise Unprocessable("citation not verified", code="decision.citation_failed", details={"failures": fails})
         by_chunk = {c["chunk_id"]: c for c in checks}
         decision["legal_basis"] = [{**b, "check": "pass", "reason": (by_chunk.get(b["chunk_id"]) or {}).get("reason")}

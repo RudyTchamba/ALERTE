@@ -79,7 +79,7 @@ function Phone({ data }: { data: PublicAlerts }) {
       <div className="my-auto text-center">
         <BellOff className="mx-auto mb-4 h-16 w-16 text-danger" aria-hidden />
         <h1 className="mb-4 text-3xl font-black tracking-tight">{t('citizen.silentTitle')}</h1>
-        <p className="mb-3 text-lg">{t('citizen.silentLead', { time: data.hazard?.sim_time ?? '—', hazard: data.hazard?.title ?? '' })}</p>
+        <p className="mb-3 text-lg">{t('citizen.silentLead', { time: data.hazard?.sim_time ?? '—', hazard: data.hazard?.title ?? t('citizen.hazardGeneric') })}</p>
         <p className="font-semibold text-danger">{t('citizen.silentWhy')}</p>
         {blocked > 0 && <p className="mt-4 text-sm text-muted">{t('citizen.blocked', { n: blocked })}</p>}
       </div>

@@ -214,7 +214,7 @@ def test_ocr_missing_language_flags_review(env):
     kb = env.kb(ws)
     _, vid = env.add_doc(ws, kb, "scan.pdf", _scanned_pdf("Article 1 Emergency Alert"))
     v = _version(env, vid)
-    assert v.status == "needs_review" and "langues OCR manquantes" in v.quality_report["review_reasons"]["1"]
+    assert v.status == "needs_review" and "OCR languages missing" in v.quality_report["review_reasons"]["1"]
     assert v.quality_report["ocr_pct"] == 100.0
 
 

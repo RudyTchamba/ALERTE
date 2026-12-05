@@ -536,7 +536,7 @@ export interface ReportVersionSummary {
 }
 export interface ReportVersion extends ReportVersionSummary {
   content: Record<string, unknown>
-  artifacts: { format: string; sha256: string; bytes: number; renderer: string | null }[]
+  artifacts: { format: string; sha256: string; bytes: number; renderer: string | null; renderer_stamp?: string | null }[]
 }
 export interface ReportFinding {
   id: string
@@ -562,6 +562,21 @@ export interface Report {
   version_list?: ReportVersionSummary[]
   findings?: ReportFinding[]
 }
+/** Chronologie des décisions (`content.decision_timeline`, schéma alerte.report/2) : tout est lu défensivement, rien n'est recalculé. */
+export interface TimelineText { text?: unknown; truncated?: unknown; original_length?: unknown }
+export interface TimelineEntry {
+  seq?: unknown; kind?: unknown; real_time?: unknown; sim_time?: unknown; inject_ref?: unknown; round?: unknown; seat?: unknown; institution?: unknown
+  controller_at_act?: unknown; controller_basis?: unknown; seat_controller?: unknown; provider?: unknown; controller_conflict?: unknown
+  fields?: Record<string, unknown>; untrusted_text?: Record<string, TimelineText>; corrected_by?: unknown; corrected_by_total?: unknown
+  omitted_refs?: { in_reply_to?: unknown; linked_replies?: unknown; corrected_by?: unknown; corrects?: unknown }
+}
+export interface DecisionTimeline {
+  timeline_version?: unknown; effective_to_seq?: unknown; head_hash?: unknown; status?: unknown; reason?: unknown; as_of_seq?: unknown; ai_mode?: unknown; truncated?: unknown
+  free_text_withheld?: unknown; verification?: { ok?: unknown; first_bad_seq?: unknown; reason?: unknown }
+  truncation?: Record<string, unknown>; counts?: Record<string, unknown>; unrecorded_notes?: unknown
+  entries?: TimelineEntry[]; links?: { kind?: unknown; from_seq?: unknown; to_seq?: unknown }[]
+}
+
 export interface ReportCompare {
   report_id: string
   a: { id: string; version_no: number; content_sha256: string }
@@ -577,7 +592,7 @@ export interface PublicAlert {
   action: string
   action_code: string | null
   status: 'issued' | 'blocked'
-  author: string
+  author: string | null
   sim_time: string | null
   inject_title: string | null
   delay_minutes: number | null
@@ -603,12 +618,14 @@ export interface ReformContent {
 }
 export interface ReformAnchors {
   exercise_code: string | null; snapshot_sha256: string | null; ledger_head_seq: number | null; ledger_head_hash: string | null
-  ledger_ok_at_drafting: boolean; gap_fingerprint: string; gap_code: string; gap_title: string
+  ledger_ok_at_drafting: boolean; gap_fingerprint?: string; gap_code: string; gap_title?: string
 }
 export interface ReformDraft { id: string; gap_id: string; exercise_id: string; content: ReformContent; anchors: ReformAnchors; verified: boolean; model: string; sha256: string; created_at: string | null }
 export type ReformVerification = { found: false } | {
   found: true; ok: boolean; content_ok: boolean; ledger_ok: boolean; anchor_ok: boolean; ledger_checked: number | null
-  verified_citations: boolean; sha256: string; created_at: string | null; content: ReformContent; anchors: ReformAnchors; model: string
+  verified_citations: boolean; sha256: string; created_at: string | null; content: ReformContent | null; anchors: ReformAnchors; model: string
+  /** vrai si le document n'est pas publiable (lacune non confirmée) : seules les vérifications d'intégrité sont montrées */
+  withheld?: boolean
 }
 
 /** Pipeline documentaire : états détaillés d'une version (voir backend `services/pipeline.py`). */

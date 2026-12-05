@@ -14,7 +14,7 @@ API = "/api/v1"
 
 
 def run(env, ex, metric, **params):
-    return env.client.post(f"{API}/evaluation/exercises/{ex}/run", params={"metric": metric, **params}, headers=env.h)
+    return env.client.post(f"{API}/evaluation/exercises/{ex}/run", params={"metric": metric, **params}, headers=env.op)
 
 
 def test_t2_t6_from_ledger(env):
@@ -65,7 +65,7 @@ def test_t1_questions_import_csv_and_run(env):
 
 
 def seal(env, key, label, scenario="SC1"):
-    r = env.client.post(f"{API}/evaluation/fixtures", json={"scenario_code": scenario, "expected_gap_key": key, "label": label}, headers=env.h)
+    r = env.client.post(f"{API}/evaluation/fixtures", json={"scenario_code": scenario, "expected_gap_key": key, "label": label}, headers=env.op)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -82,7 +82,7 @@ def test_t3_sealed_fixtures_found_missed_new(env):
     assert len(r["sealed_sha256"]) == 2
     # une seconde fixture identique est refusée (scellée, immuable)
     assert env.client.post(f"{API}/evaluation/fixtures", json={"scenario_code": "SC1", "expected_gap_key": fp("a"), "label": "A'"},
-                           headers=env.h).status_code == 409
+                           headers=env.op).status_code == 409
 
 
 def test_t3_not_computed_when_sealed_after_run_or_tampered_or_missing(env):
@@ -132,5 +132,5 @@ def test_isolation_between_workspaces(env):
     assert env.client.get(f"{API}/scorecard/exercises/{ex}", headers=env.h2).status_code == 404
     seal(env, fp("a"), "A")
     assert env.client.get(f"{API}/evaluation/fixtures", params={"scenario_code": "SC1"}, headers=env.h2).json() == []
-    assert env.client.get(f"{API}/evaluation/fixtures", params={"scenario_code": "SC1"}, headers=env.h).json()[0]["seal_valid"] is True
+    assert env.client.get(f"{API}/evaluation/fixtures", params={"scenario_code": "SC1"}, headers=env.op).json()[0]["seal_valid"] is True
     assert env.client.get(f"{API}/evaluation/exercises/{ex}").status_code == 401

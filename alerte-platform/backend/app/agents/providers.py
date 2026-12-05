@@ -21,6 +21,8 @@ import httpx
 from ..contracts import LLMMessage, RawCompletion
 from ..core.canonical_json import canonical_bytes, sha256_hex
 from ..core.config import Settings
+from . import endpoints
+from .pinned import EndpointRefused, pinned_client
 
 
 class ProviderError(Exception):
@@ -121,9 +123,11 @@ class OpenAICompatProvider:
     uses_step_key = False
 
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None, timeout_s: float = 120.0,
-                 extra_body: dict[str, Any] | None = None) -> None:
-        if urlsplit(base_url).scheme not in ("http", "https"):
-            raise ProviderUnavailable("invalid endpoint (http/https scheme expected)")
+                 extra_body: dict[str, Any] | None = None, transport: httpx.BaseTransport | None = None) -> None:
+        try:
+            endpoints.check_url(base_url)
+        except ValueError as exc:
+            raise ProviderUnavailable(str(exc)) from exc
         try:
             self.extra_body = validate_request_body(extra_body)
         except ValueError as exc:
@@ -132,6 +136,7 @@ class OpenAICompatProvider:
         self.model = model
         self.api_key = api_key
         self.timeout_s = timeout_s
+        self._transport = transport   # None = connexion ÉPINGLÉE (agents/pinned.py) ; injectable pour les tests
 
     @property
     def url(self) -> str:
@@ -169,14 +174,23 @@ class OpenAICompatProvider:
             strategies = strategies[strategies.index(cached):]
         last = "no response"
         t0 = time.monotonic()
+        try:
+            endpoints.check_url(self.base_url)  # contrôle préalable (message clair) ; la garantie est la connexion épinglée ci-dessous
+        except ValueError as exc:
+            raise ProviderUnavailable(str(exc)) from exc
         for strat in strategies:
             try:
-                resp = httpx.post(self.url, json=self._payload(strat, messages, schema, temperature, max_tokens),
-                                  headers=headers, timeout=httpx.Timeout(self.timeout_s))
+                # une résolution validée = l'adresse utilisée (anti DNS rebinding) ; aucune redirection ; aucun proxy d'environnement
+                with pinned_client(httpx.Timeout(self.timeout_s), self._transport) as client:
+                    resp = client.post(self.url, json=self._payload(strat, messages, schema, temperature, max_tokens), headers=headers)
             except httpx.TimeoutException as exc:
                 raise ProviderUnavailable(f"timed out ({self.timeout_s}s)") from exc
             except httpx.HTTPError as exc:
+                if isinstance(exc.__cause__, EndpointRefused):
+                    raise ProviderUnavailable(str(exc.__cause__)) from exc
                 raise ProviderUnavailable(f"network error: {type(exc).__name__}") from exc
+            if 300 <= resp.status_code < 400:   # jamais suivie : une redirection pourrait mener vers une destination non contrôlée
+                raise ProviderUnavailable("redirect refused (a model server must answer directly)")
             if resp.status_code >= 500:
                 raise ProviderUnavailable(f"HTTP {resp.status_code} from provider")
             if resp.status_code in (401, 403):
@@ -379,16 +393,16 @@ class ProfileSpec:
 def _env_file_value(name: str) -> str | None:
     """Valeur d'une variable déclarée dans le fichier `.env` du backend (relu s'il change) : permet aux profils de
     modèle de désigner un serveur supplémentaire (ex. ALERTE_LLM_AWS_BASE_URL) sans redémarrer l'application."""
-    from pathlib import Path
-
     from dotenv import dotenv_values
-    path = Path(".env")
+
+    from ..core.config import default_env_file
+    path = default_env_file()   # même fichier que `Settings` : indépendant du répertoire courant
     try:
-        mtime = path.stat().st_mtime
+        key = (str(path), path.stat().st_mtime)
     except OSError:
         return None
-    if _ENV_CACHE.get("mtime") != mtime:
-        _ENV_CACHE.update(mtime=mtime, values=dotenv_values(path))
+    if _ENV_CACHE.get("key") != key:
+        _ENV_CACHE.update(key=key, values=dotenv_values(path))
     v = (_ENV_CACHE.get("values") or {}).get(name)
     return v.strip() if isinstance(v, str) and v.strip() else None
 
@@ -420,15 +434,25 @@ def provider_for(profile: Any, settings: Settings, *, blobs: Any = None) -> Any:
             raise CassetteError("cassette profile: cassette name missing or invalid (extra.cassette)")
         return CassetteProvider.from_file(settings.resolved_data_dir / "cassettes" / f"{name}.jsonl", blobs)
     if spec.provider == "openai_compat":
-        ref = spec.endpoint_ref or "ALERTE_LLM_BASE_URL"
+        ref = spec.endpoint_ref or endpoints.DEFAULT_ENDPOINT_REF
+        if not endpoints.endpoint_ref_allowed(ref):  # jamais une variable arbitraire (HOME, AWS_*, DATABASE_URL…) : voir endpoints.py
+            raise ProviderUnavailable(f"endpoint_ref {ref} is not allowed: use ALERTE_LLM_BASE_URL, ALERTE_LLM_<NAME>_BASE_URL "
+                                      f"or a name listed in {endpoints.OPERATOR_REFS_VAR}")
         base = resolve_config(ref, settings)
         if not base:
             raise ProviderUnavailable(f"endpoint not configured: set the variable {ref}")
-        key_ref = (spec.extra or {}).get("api_key_ref")
-        if key_ref and not str(key_ref).upper().startswith("ALERTE_"):
-            # la clé d'API part vers le serveur configuré : un profil ne peut donc désigner qu'une variable d'ALERTE (jamais AWS_*, etc.)
-            raise ProviderUnavailable("api_key_ref must designate an ALERTE_* variable (never an arbitrary variable)")
-        api_key = resolve_config(key_ref, settings) if key_ref else settings.llm_api_key
+        extra = spec.extra or {}
+        unknown = sorted(set(extra) - set(endpoints.ALLOWED_EXTRA))
+        if unknown:
+            raise ProviderUnavailable(f"profile extra not allowed: {', '.join(unknown)}")
+        key_ref = extra.get("api_key_ref")
+        if key_ref and not (isinstance(key_ref, str) and endpoints.API_KEY_REF_RE.match(key_ref)):
+            # la clé d'API part vers le serveur configuré : un profil ne peut désigner qu'une variable ALERTE_LLM_*API_KEY (jamais AWS_*, etc.)
+            raise ProviderUnavailable("api_key_ref must designate an ALERTE_LLM_*API_KEY variable (ALERTE_* names only, never an arbitrary variable)")
+        if key_ref and not endpoints.key_matches_endpoint(ref, key_ref):
+            raise ProviderUnavailable("api_key_ref does not match this endpoint (a key is only sent to its own server)")
+        # la clé PAR DÉFAUT n'est envoyée qu'au serveur par défaut ; un autre serveur n'a que sa clé explicite
+        api_key = resolve_config(key_ref, settings) if key_ref else (settings.llm_api_key if endpoints.is_default_endpoint(ref) else None)
         model = spec.model or settings.llm_model
         if not model:
             raise ProviderUnavailable("model not configured (profile or ALERTE_LLM_MODEL)")

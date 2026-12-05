@@ -1,0 +1,506 @@
+{
+ "annexes": {
+  "evidence_index": [
+   {
+    "excerpt": "extrait du mandat",
+    "gap_id": "gap-a",
+    "kind": "mandate",
+    "ref": {
+     "article": "Art. 3",
+     "page": 4
+    },
+    "role": "supports"
+   },
+   {
+    "excerpt": "extrait du mandat",
+    "gap_id": "gap-b",
+    "kind": "mandate",
+    "ref": {
+     "article": "Art. 3",
+     "page": 4
+    },
+    "role": "supports"
+   },
+   {
+    "excerpt": "extrait du mandat",
+    "gap_id": "gap-h",
+    "kind": "mandate",
+    "ref": {
+     "article": "Art. 3",
+     "page": 4
+    },
+    "role": "supports"
+   }
+  ],
+  "kb_coverage": {
+   "expected": 4,
+   "missing": [
+    "X"
+   ],
+   "present": 2,
+   "ratio": 0.5
+  },
+  "kb_inventory": [],
+  "ledger_verification": {
+   "checked": 9,
+   "ok": true
+  },
+  "rejected_gaps": []
+ },
+ "banner": "NO AI",
+ "context": {
+  "ai_mode": "scripted",
+  "exercise": {
+   "code": "EX-001",
+   "id": "EX1",
+   "title": "Exercice"
+  },
+  "institutions": [
+   {
+    "code": "MET",
+    "kind": "agency",
+    "name": "Météo nationale"
+   },
+   {
+    "code": "DPC",
+    "kind": "ministry",
+    "name": "Protection civile"
+   }
+  ],
+  "knowledge_bases": [
+   {
+    "code": "NAT",
+    "documents": 1,
+    "name": "Corpus national"
+   }
+  ],
+  "models": [],
+  "scenario": {
+   "code": "SC1",
+   "injects": 1,
+   "language": "fr",
+   "title": "Crue éclair"
+  },
+  "seats": [
+   {
+    "code": "MET",
+    "controller": "agent",
+    "institution": "MET — Météo nationale"
+   }
+  ]
+ },
+ "cover": {
+  "ai_label": "NO AI",
+  "ai_mode": "scripted",
+  "commitment_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "confidentiality": "internal",
+  "exercise": {
+   "code": "EX-001",
+   "id": "EX1",
+   "title": "Exercice"
+  },
+  "generated_at": "2026-11-21T10:00:00Z",
+  "ledger": {
+   "events": 9,
+   "head_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "head_seq": 9,
+   "verify": {
+    "anchor_mismatch": null,
+    "checked": 9,
+    "first_bad_seq": null,
+    "ok": true,
+    "reason": null,
+    "truncated_after_anchor": null
+   }
+  },
+  "parent_version_no": null,
+  "report_id": "R1",
+  "snapshot_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "version_no": 1
+ },
+ "executive_summary": {
+  "citations_checked": 0,
+  "citations_text": "not computed (no citation verified)",
+  "citations_verified": null,
+  "decisions_count": 0,
+  "findings_by_severity": {
+   "1": 0,
+   "2": 1,
+   "3": 1
+  },
+  "findings_by_status": {
+   "confirmed": 1,
+   "proposed": 1
+  },
+  "findings_count": 2,
+  "gaps_available": true,
+  "highlights": [
+   "G1 · Lacune a (severity 3, confirmed)",
+   "G3 · Lacune b (severity 2, proposed)"
+  ],
+  "hypotheses_count": 1,
+  "rejected_count": 0
+ },
+ "findings": [
+  {
+   "absence_statement": "no relevant passage retrieved in corpus K (12 documents; coverage 80%): a search result, not proof of non-existence",
+   "action_code": "act_a",
+   "category": "mandate_absent",
+   "cause": "institutional",
+   "caveats": [],
+   "code": "G1",
+   "confidence": "medium",
+   "consequence": "retard de l'alerte",
+   "context_evidence": [],
+   "corpus_coverage": 0.8,
+   "counter_evidence": [],
+   "description": "Aucune institution n'est chargée de a.",
+   "domain": "alerting",
+   "evidence_basis": "documented",
+   "fingerprint": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+   "id": "gap-a",
+   "institution_ids": [
+    "inst-1"
+   ],
+   "institutions": [
+    "MET — Météo nationale"
+   ],
+   "origin": "rule",
+   "references_jurisdictions": [
+    "eu",
+    "us"
+   ],
+   "references_status": "sufficient",
+   "registry_state": "reviewed_complete",
+   "severity": 3,
+   "sources": [
+    {
+     "excerpt": "extrait du mandat",
+     "id": "ev-a",
+     "is_agent": false,
+     "kind": "mandate",
+     "ref": {
+      "article": "Art. 3",
+      "page": 4
+     },
+     "role": "supports"
+    }
+   ],
+   "title": "Lacune a",
+   "trace": [],
+   "validation_status": "confirmed"
+  },
+  {
+   "absence_statement": "no relevant passage retrieved in corpus K (12 documents; coverage 80%): a search result, not proof of non-existence",
+   "action_code": "act_b",
+   "category": "mandate_absent",
+   "cause": "institutional",
+   "caveats": [],
+   "code": "G3",
+   "confidence": "medium",
+   "consequence": "retard de l'alerte",
+   "context_evidence": [],
+   "corpus_coverage": 0.8,
+   "counter_evidence": [],
+   "description": "Aucune institution n'est chargée de b.",
+   "domain": "alerting",
+   "evidence_basis": "documented",
+   "fingerprint": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+   "id": "gap-b",
+   "institution_ids": [
+    "inst-1"
+   ],
+   "institutions": [
+    "MET — Météo nationale"
+   ],
+   "origin": "rule",
+   "references_jurisdictions": [
+    "eu",
+    "us"
+   ],
+   "references_status": "sufficient",
+   "registry_state": "reviewed_complete",
+   "severity": 2,
+   "sources": [
+    {
+     "excerpt": "extrait du mandat",
+     "id": "ev-b",
+     "is_agent": false,
+     "kind": "mandate",
+     "ref": {
+      "article": "Art. 3",
+      "page": 4
+     },
+     "role": "supports"
+    }
+   ],
+   "title": "Lacune b",
+   "trace": [],
+   "validation_status": "proposed"
+  }
+ ],
+ "generator_version": "reports-1.0",
+ "hypotheses": [
+  {
+   "absence_statement": "no relevant passage retrieved in corpus K (12 documents; coverage 80%): a search result, not proof of non-existence",
+   "action_code": "act_h",
+   "category": "mandate_absent",
+   "cause": "institutional",
+   "caveats": [],
+   "code": "G1",
+   "confidence": "medium",
+   "consequence": "retard de l'alerte",
+   "context_evidence": [],
+   "corpus_coverage": 0.8,
+   "counter_evidence": [],
+   "description": "Aucune institution n'est chargée de h.",
+   "domain": "alerting",
+   "evidence_basis": "hypothesis",
+   "fingerprint": "aaa9402664f1a41f40ebbc52c9993eb66aeb366602958fdfaa283b71e64db123",
+   "id": "gap-h",
+   "institution_ids": [
+    "inst-1"
+   ],
+   "institutions": [
+    "MET — Météo nationale"
+   ],
+   "origin": "agent_hypothesis",
+   "references_jurisdictions": [
+    "eu",
+    "us"
+   ],
+   "references_status": "sufficient",
+   "registry_state": "reviewed_complete",
+   "severity": 3,
+   "sources": [
+    {
+     "excerpt": "extrait du mandat",
+     "id": "ev-h",
+     "is_agent": false,
+     "kind": "mandate",
+     "ref": {
+      "article": "Art. 3",
+      "page": 4
+     },
+     "role": "supports"
+    }
+   ],
+   "title": "Lacune h",
+   "trace": [],
+   "validation_status": "proposed"
+  }
+ ],
+ "improvement_plan": [
+  {
+   "action_id": "imp-a",
+   "due_date": "2027-01-31",
+   "gap_id": "gap-a",
+   "gap_title": "Lacune a",
+   "kpi": "délai d'alerte < 10 min",
+   "owner": "MET — Météo nationale",
+   "recommendation": "Désigner un responsable",
+   "status": "planned"
+  },
+  {
+   "action_id": "imp-b",
+   "due_date": "2027-01-31",
+   "gap_id": "gap-b",
+   "gap_title": "Lacune b",
+   "kpi": "délai d'alerte < 10 min",
+   "owner": "MET — Météo nationale",
+   "recommendation": "Désigner un responsable",
+   "status": "planned"
+  },
+  {
+   "action_id": "imp-h",
+   "due_date": "2027-01-31",
+   "gap_id": "gap-h",
+   "gap_title": "Lacune h",
+   "kpi": "délai d'alerte < 10 min",
+   "owner": "MET — Météo nationale",
+   "recommendation": "Désigner un responsable",
+   "status": "planned"
+  }
+ ],
+ "language": "en",
+ "limits": [
+  "Label NO AI: exercise without a live AI model (mode scripted); signals from a no-AI mode never count as agent observations.",
+  "FICTITIOUS exercise: the scenario's events, figures and decisions are simulated; this is not a real alert.",
+  "Corpus: expected/present document coverage 50%; an absence is never proof of non-existence.",
+  "Negative search is lexical/hybrid: a synonym or a document outside the corpus may be missed; human review required.",
+  "Scanned documents: OCR quality may degrade extraction; the languages handled are those of the exercise knowledge bases.",
+  "Improvement plan recommendations are proposals, distinct from observed findings.",
+  "Integrity: any modification or tail deletion of the ledger is detectable from the last exported or published head; an administrator controlling the database, anchors and signing key could rewrite the log (not \"tamper-proof\").",
+  "Scorecard: \"not assessed\" dimensions (≠ 0).",
+  "Metric T1: not computed (not run) — never counted as 0.",
+  "Metric T2: not computed (not run) — never counted as 0.",
+  "Metric T3: not computed (not run) — never counted as 0.",
+  "Metric T4: not computed (not run) — never counted as 0.",
+  "Metric T5: not computed (not run) — never counted as 0.",
+  "Metric T6: not computed (not run) — never counted as 0."
+ ],
+ "methodology": {
+  "ai_notice": "Exercise labelled NO AI: the agents are not live AI models.",
+  "demand_derivation": {
+   "referential": 1,
+   "scenario_author": 1
+  },
+  "demand_derivation_note": "`scenario_author` demands are expectations set by the scenario designer, never official obligations.",
+  "evidence_levels": {
+   "documented": "documented: rule + reviewed registry + negative search with no counter-evidence",
+   "hypothesis": "hypothesis: proposed by an agent alone, unconfirmed",
+   "inferred": "inferred: rule on an incomplete/proposed registry, or signal alone",
+   "observed": "observed: coordinator signal during the simulation"
+  },
+  "findings_vs_hypotheses": "A finding requires at least one non-agent piece of evidence; an agent proposal alone remains a hypothesis (separate section).",
+  "negative_search": "An absence is tested by searching the exercise corpus. The result is one of: relevant passage found (counter-evidence), possibly relevant passage found, no relevant passage retrieved, inconclusive, or unavailable. A search never proves non-existence: with an incomplete corpus, a degraded search or uncalibrated thresholds the result stays inconclusive.",
+  "rules": [
+   "G1 orphaned responsibility",
+   "G2 overlapping mandates",
+   "G3 missing procedure",
+   "G4 missing dependency",
+   "G5 conflicting objectives",
+   "G6 liability",
+   "G7 inclusion",
+   "G8 AI oversight",
+   "G9 channel security",
+   "G10 cross-border"
+  ]
+ },
+ "metrics": {
+  "T1": {
+   "passed": null,
+   "reason": "not run",
+   "status": "not_computed",
+   "text": "not computed",
+   "value": null
+  },
+  "T2": {
+   "passed": null,
+   "reason": "not run",
+   "status": "not_computed",
+   "text": "not computed",
+   "value": null
+  },
+  "T3": {
+   "passed": null,
+   "reason": "not run",
+   "status": "not_computed",
+   "text": "not computed",
+   "value": null
+  },
+  "T4": {
+   "passed": null,
+   "reason": "not run",
+   "status": "not_computed",
+   "text": "not computed",
+   "value": null
+  },
+  "T5": {
+   "passed": null,
+   "reason": "not run",
+   "status": "not_computed",
+   "text": "not computed",
+   "value": null
+  },
+  "T6": {
+   "passed": null,
+   "reason": "not run",
+   "status": "not_computed",
+   "text": "not computed",
+   "value": null
+  }
+ },
+ "prior_analyses": {
+  "links": [],
+  "origin": "analyse antérieure"
+ },
+ "references": [
+  {
+   "gap_id": "gap-a",
+   "gap_title": "Lacune a",
+   "message": null,
+   "references": [
+    {
+     "article": "Art. 1",
+     "binding": true,
+     "fit_note": "adéquation",
+     "instrument": "Instrument EU",
+     "jurisdiction": "EU",
+     "status": "accepted",
+     "summary": "résumé",
+     "url": "https://example.org/EU"
+    },
+    {
+     "article": "Art. 1",
+     "binding": true,
+     "fit_note": "adéquation",
+     "instrument": "Instrument US",
+     "jurisdiction": "US",
+     "status": "accepted",
+     "summary": "résumé",
+     "url": "https://example.org/US"
+    }
+   ],
+   "status": "sufficient"
+  },
+  {
+   "gap_id": "gap-b",
+   "gap_title": "Lacune b",
+   "message": null,
+   "references": [
+    {
+     "article": "Art. 1",
+     "binding": true,
+     "fit_note": "adéquation",
+     "instrument": "Instrument EU",
+     "jurisdiction": "EU",
+     "status": "accepted",
+     "summary": "résumé",
+     "url": "https://example.org/EU"
+    },
+    {
+     "article": "Art. 1",
+     "binding": true,
+     "fit_note": "adéquation",
+     "instrument": "Instrument US",
+     "jurisdiction": "US",
+     "status": "accepted",
+     "summary": "résumé",
+     "url": "https://example.org/US"
+    }
+   ],
+   "status": "sufficient"
+  }
+ ],
+ "reviews": {
+  "by_reality_label": {
+   "real": 1
+  },
+  "by_status": {
+   "confirmed": 1,
+   "proposed": 2
+  },
+  "disputed": [],
+  "history": [
+   {
+    "action": "confirm",
+    "comment": "relu",
+    "created_at": "2026-11-21T10:00:00+00:00",
+    "from_status": "proposed",
+    "gap_id": "gap-a",
+    "gap_title": "Lacune a",
+    "reality_label": "real",
+    "reviewer": "r1",
+    "to_status": "confirmed"
+   }
+  ]
+ },
+ "schema": "alerte.report/1",
+ "scorecard": {
+  "dimensions": [],
+  "note": "scorecard not available",
+  "status": "not_available"
+ },
+ "title": "Rapport"
+}

@@ -38,6 +38,9 @@ def list_profiles(session: Session, workspace_id: str) -> list[ModelProfile]:
     return list(session.scalars(select(ModelProfile).where(ModelProfile.workspace_id == workspace_id).order_by(ModelProfile.name)))
 
 
+NOT_NULL_FIELDS = ("name", "provider", "temperature", "max_tokens", "timeout_s")
+
+
 def _check_profile(provider: str, endpoint_ref: str | None, extra: dict | None) -> None:
     if provider == "cassette" and not (extra or {}).get("cassette"):
         raise Unprocessable("a cassette profile requires extra.cassette (cassette name)", code="model_profile.cassette_required")
@@ -48,6 +51,10 @@ def _check_profile(provider: str, endpoint_ref: str | None, extra: dict | None) 
         raise Unprocessable(str(exc), code="model_profile.request_body_invalid") from exc
     if endpoint_ref and "://" in endpoint_ref:  # défense en profondeur (le schéma l'interdit déjà)
         raise Unprocessable("endpoint_ref is a variable NAME, not a URL", code="model_profile.endpoint_not_a_name")
+    from . import endpoints
+    violation = endpoints.check_profile_fields(provider, endpoint_ref, extra)
+    if violation:
+        raise Unprocessable(violation[1], code=violation[0])
 
 
 def create_profile(session: Session, workspace_id: str, data: ModelProfileCreate) -> ModelProfile:
@@ -64,6 +71,9 @@ def create_profile(session: Session, workspace_id: str, data: ModelProfileCreate
 def update_profile(session: Session, workspace_id: str, profile_id: str, data: ModelProfileUpdate) -> ModelProfile:
     row = get_profile(session, workspace_id, profile_id)
     ch = data.model_dump(exclude_unset=True)
+    nulled = sorted(k for k in NOT_NULL_FIELDS if k in ch and ch[k] is None)
+    if nulled:  # `null` sur une colonne obligatoire : refus clair (422), jamais une IntegrityError prise pour un doublon de nom
+        raise Unprocessable(f"field(s) cannot be null: {', '.join(nulled)}", code="model_profile.null_not_allowed")
     _check_profile(ch.get("provider", row.provider), ch.get("endpoint_ref", row.endpoint_ref), ch.get("extra", row.extra))
     for k, v in ch.items():
         setattr(row, k, v)

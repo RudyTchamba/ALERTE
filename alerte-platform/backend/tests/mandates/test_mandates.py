@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.mandates import service
+from tests.conftest import raw_token
 from tests.mandates.conftest import API, mk_action, mk_inst
 
 CSV = (
@@ -169,9 +170,8 @@ def test_workspace_isolation_and_roles(mclient, h, h2, knowledge):
     # une institution d'un autre espace est introuvable
     r = mclient.post(f"{API}/mandates", json={"institution_id": inst, "kind": "power", "action_code": "act_a"}, headers=h2)
     assert r.status_code in (404, 422)
-    tok = mclient.post(f"{API}/tokens", json={"role": "observer"}, headers=h).json()["token"]
-    ob = {"Authorization": f"Bearer {tok}"}
-    assert mclient.get(f"{API}/mandates", headers=ob).status_code == 200
+    ob = raw_token(mclient.app, "observer")
+    assert mclient.get(f"{API}/mandates", headers=ob).status_code == 403  # jeton observateur = public : le registre des mandats est interne
     assert mclient.post(f"{API}/actions", json={"code": "z", "label": "Z", "derivation": "referential"}, headers=ob).status_code == 403
     assert mclient.get(f"{API}/mandates").status_code == 401
 

@@ -44,6 +44,7 @@ function Check({ ok, label }: { ok: boolean; label: string }) {
 function Doc({ v }: { v: Extract<ReformVerification, { found: true }> }) {
   const { t } = useTranslation()
   const c = v.content, a = v.anchors
+  if (!c) return <p role="status" className="rounded-xl border border-line p-4">{t('reform.withheld')}</p>
   const url = `${window.location.origin}/verify/${v.sha256}`
   return (
     <>

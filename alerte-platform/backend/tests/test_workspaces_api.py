@@ -29,10 +29,10 @@ def test_second_workspace_requires_owner_token(client: TestClient, owner):
 
 
 def test_token_lifecycle_roles_and_revocation(client: TestClient, owner):
-    r = client.post(f"{API}/tokens", json={"role": "observer", "label": "juge"}, headers=owner)
+    r = client.post(f"{API}/tokens", json={"role": "auditor", "label": "juge"}, headers=owner)
     assert r.status_code == 201
     obs = auth(r.json()["token"])
-    # un observateur lit mais n'écrit pas
+    # un auditeur lit mais n'écrit pas (un observateur n'existe plus qu'LIÉ à un exercice : voir tests/security)
     assert client.get(f"{API}/countries", headers=obs).status_code == 200
     w = client.post(f"{API}/countries", json={"name": "X"}, headers=obs)
     assert w.status_code == 403 and w.json()["error"]["code"] == "workspace.forbidden"

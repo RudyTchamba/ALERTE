@@ -30,6 +30,31 @@ class Principal:
     def has_role(self, *roles: str) -> bool:
         return self.role == "owner" or self.role in roles
 
+    @property
+    def is_exercise_bound(self) -> bool:
+        return bool(self.exercise_id)
+
+    @property
+    def is_scope_missing(self) -> bool:
+        """Jeton observateur/joueur NON lié à un exercice : sans portée, il n'a droit à rien (anciens jetons conservés mais inertes)."""
+        return self.role in ("observer", "player") and not self.exercise_id
+
+    def ensure_exercise(self, exercise_id: str | None) -> None:
+        """Isolation par exercice, FAIL-CLOSED (aucun service à enregistrer, donc rien à oublier) : un jeton lié à un
+        exercice ne touche qu'à cet exercice. Un objet SANS exercice (ex. rapport importé) est refusé à un jeton lié.
+        Un jeton non lié (propriétaire, facilitateur d'espace) n'est pas restreint ici : l'espace reste la frontière."""
+        if self.is_scope_missing:
+            raise Forbidden("this token is not bound to an exercise", code="token.exercise_required")
+        if self.exercise_id and self.exercise_id != exercise_id:
+            raise Forbidden("token bound to another exercise", code="workspace.forbidden")
+
+    def exercise_filter(self, requested: str | None) -> str | None:
+        """Filtre d'exercice effectif d'une LISTE : un jeton lié est forcé sur son exercice ; demander un autre est refusé."""
+        if self.exercise_id:
+            self.ensure_exercise(requested if requested is not None else self.exercise_id)
+            return self.exercise_id
+        return requested
+
 
 def _bearer(request: Request) -> str | None:
     header = request.headers.get("authorization", "")
@@ -48,6 +73,8 @@ def current_principal(request: Request, session: Session = Depends(get_session),
     principal = ctx.principal_resolver(session, token)
     if principal is None:
         raise Unauthorized("invalid, expired or revoked token", code="auth.invalid_token")
+    if principal.is_scope_missing:  # refus CENTRAL, fail-closed : couvre toute route présente ou future (pas seulement celles qui gardent l'exercice)
+        raise Forbidden("this token is not bound to an exercise", code="token.exercise_required")
     return principal
 
 

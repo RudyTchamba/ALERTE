@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -242,21 +243,45 @@ def generate(ctx: Any, session: Session, workspace_id: str, gap_id: str, role: s
     return out
 
 
+_VERIFY_TTL_S = 30.0
+_verify_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _ledger_verify_cached(ctx: Any, session: Session, exercise_id: str) -> dict[str, Any]:
+    """`/verify/reform` est public : chaque appel anonyme ne doit pas relancer une vérification COMPLÈTE du registre (vecteur de charge).
+    Résultat réutilisé 30 s par exercice ; l'intégrité reste revérifiée régulièrement."""
+    now = time.monotonic()
+    hit = _verify_cache.get(exercise_id)
+    if hit is not None and now - hit[0] < _VERIFY_TTL_S:
+        return hit[1]
+    res = ctx.service("ledger").verify(session, exercise_id)
+    if len(_verify_cache) > 512:
+        _verify_cache.clear()
+    _verify_cache[exercise_id] = (now, res)
+    return res
+
+
 def verify(ctx: Any, session: Session, sha: str) -> dict[str, Any]:
     """Vérification publique par empreinte : le document existe, n'a pas été modifié, et le registre est intact."""
     d = session.scalar(select(ReformDraft).where(ReformDraft.content_sha256 == sha))
     if d is None:
         return {"found": False}
     content_ok = content_hash(d.gap_id, d.content, d.anchors, d.model) == d.content_sha256
-    ver = ctx.service("ledger").verify(session, d.exercise_id)
+    ver = _ledger_verify_cached(ctx, session, d.exercise_id)
     seq, head = d.anchors.get("ledger_head_seq"), d.anchors.get("ledger_head_hash")
     at = session.scalar(select(LedgerEvent.hash).where(LedgerEvent.exercise_id == d.exercise_id, LedgerEvent.seq == seq)) if seq else None
     anchor_ok = bool(head) and at == head
+    gap = session.get(Gap, d.gap_id)
+    publishable = gap is not None and gap.validation_status == "confirmed" and gap.evidence_basis != "hypothesis"
+    # PUBLIC : l'empreinte de lacune (clé de l'évaluation T3) ne sort JAMAIS ; le document lui-même n'est montré que pour une lacune
+    # confirmée (le condensat stocké, lui, couvre toujours les ancres complètes : la vérification d'intégrité est inchangée)
     return {"found": True, "ok": content_ok and bool(ver.get("ok")) and anchor_ok,
             "content_ok": content_ok, "ledger_ok": bool(ver.get("ok")), "anchor_ok": anchor_ok,
             "ledger_checked": ver.get("checked"), "verified_citations": d.verified,
             "sha256": d.content_sha256, "created_at": d.created_at.isoformat() if d.created_at else None,
-            "content": d.content, "anchors": d.anchors, "model": d.model}
+            "content": d.content if publishable else None,
+            "anchors": {k: v for k, v in d.anchors.items() if k != "gap_fingerprint" and (publishable or k != "gap_title")},
+            "model": d.model, "withheld": not publishable}
 
 
 def draft_out(d: ReformDraft) -> dict[str, Any]:

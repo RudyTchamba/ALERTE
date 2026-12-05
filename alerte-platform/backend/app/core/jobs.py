@@ -115,6 +115,12 @@ class JobRunner:
             job = s.scalar(select(Job).where(Job.id == job_id))
             return None if job is None else job_to_dict(job)
 
+    def payload_of(self, job_id: str) -> dict[str, Any]:
+        """Charge utile soumise (jamais exposée par l'API) : sert à l'isolation par exercice des routes /jobs."""
+        with session_scope(self._factory) as s:
+            job = s.scalar(select(Job).where(Job.id == job_id))
+            return dict(job.payload or {}) if job is not None else {}
+
     def shutdown(self, wait: bool = False) -> None:
         self._pool.shutdown(wait=wait, cancel_futures=True)
 

@@ -40,5 +40,11 @@
   },
   "issued": "Broadcast",
   "blockedTag": "Blocked (legal basis not verified)",
-  "dur": { "m": "{{m}} min", "h": "{{h}} h", "hm": "{{h}} h {{m}}", "d": "{{d}} d {{h}} h" }
+  "dur": {
+    "m": "{{m}} min",
+    "h": "{{h}} h",
+    "hm": "{{h}} h {{m}}",
+    "d": "{{d}} d {{h}} h"
+  },
+  "hazardGeneric": "a simulated event"
 }

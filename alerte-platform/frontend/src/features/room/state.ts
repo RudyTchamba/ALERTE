@@ -132,7 +132,7 @@ function apply(s: RoomState, e: StreamEvent): RoomState {
       const lb = arr<DecisionItem['legalBasis'][number]>(p.legal_basis)
       const d: DecisionItem = {
         decisionId: str(p.decision_id) ?? `d-${e.seq}`, seq: e.seq, seat: str(p.seat_code) ?? code ?? '?', injectRef: str(p.inject_ref), round: typeof p.round === 'number' ? p.round : null,
-        action: str(p.action) ?? '', actionCode: str(p.action_code), outcome: str(p.outcome), confidence: str(p.confidence), status: str(p.status) ?? 'recorded', author: str(p.author),
+        action: str(p.action) ?? str(p.action_code) ?? '', actionCode: str(p.action_code), outcome: str(p.outcome), confidence: str(p.confidence), status: str(p.status) ?? 'recorded', author: str(p.author),
         rationale: str(p.rationale), evidenceTag: str(p.evidence_tag), legalBasis: lb, gapFlags: arr(p.gap_flags), simTime: e.sim_time,
       }
       next.decisions = [...s.decisions.filter((x) => x.decisionId !== d.decisionId), d]

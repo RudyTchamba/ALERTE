@@ -8,7 +8,7 @@ import yaml
 from app.contracts import MAX_ROUNDS
 from app.core.db import session_scope
 from app.scenarios.faults import FAULT_CODES, FAULT_MODES
-from tests.conftest import auth
+from tests.conftest import auth, raw_token
 
 API = "/api/v1"
 LEGACY = Path(__file__).resolve().parents[3].parent / "alerte" / "data" / "scenarios" / "cm01_rising_waters.yaml"
@@ -279,10 +279,10 @@ def test_isolation_roles_and_reference_guards(client, env):  # noqa: ANN001
     # un destinataire d'un autre espace est refusé
     oc = client.post(f"{API}/institutions", json={"code": "ZZ", "name": "ZZ"}, headers=other).json()["id"]
     assert client.put(f"{API}/injects/{inj['id']}/recipients", json={"institution_ids": [oc]}, headers=h).status_code == 404
-    obs = auth(client.post(f"{API}/tokens", json={"role": "observer"}, headers=h).json()["token"])
-    assert client.get(f"{API}/scenarios", headers=obs).status_code == 200
+    obs = raw_token(client.app, "observer")
+    assert client.get(f"{API}/scenarios", headers=obs).status_code == 403  # jeton observateur = public : plus de lecture des scénarios
     assert client.post(f"{API}/scenarios", json={"code": "Q", "title": "q"}, headers=obs).status_code == 403
-    pl = auth(client.post(f"{API}/tokens", json={"role": "player"}, headers=h).json()["token"])
+    pl = raw_token(client.app, "player")
     assert client.get(f"{API}/scenarios", headers=pl).status_code == 403
     # gardes de référence : institution destinataire / pays du scénario non supprimables
     assert client.delete(f"{API}/institutions/{env['inst']['MET']}", headers=h).status_code == 409

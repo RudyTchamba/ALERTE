@@ -143,6 +143,7 @@ def test_endpoint_sanitized_and_ref_resolution(monkeypatch, tmp_path):  # noqa: 
     p = provider_for({"provider": "openai_compat", "endpoint_ref": "ALERTE_LLM_BASE_URL"}, s)
     assert p.endpoint == "http://cfg.local:1234/v1/chat/completions" and p.model == "cfgmodel"
     monkeypatch.setenv("MY_TEAM_LLM", "http://env.local:9/v1")
+    monkeypatch.setenv("ALERTE_LLM_ENDPOINT_REFS", "MY_TEAM_LLM")  # nom hors préfixe ALERTE_LLM_ : autorisé par l'opérateur
     p = provider_for({"provider": "openai_compat", "endpoint_ref": "MY_TEAM_LLM", "model": "x"}, s)
     assert p.endpoint == "http://env.local:9/v1/chat/completions"
     monkeypatch.delenv("UNSET_VAR", raising=False)

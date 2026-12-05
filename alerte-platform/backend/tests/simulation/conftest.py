@@ -124,6 +124,10 @@ class World:
     def digest(self, ex_id: str) -> str:
         return self.client.get(f"{API}/exercises/{ex_id}/replay-digest", headers=self.aud).json()["replay_digest"]
 
+    def observer(self, ex_id: str, **kw) -> dict:
+        """Jeton observateur LIÉ à l'exercice (un observateur sans exercice n'existe plus : A1)."""
+        return self.token("observer", exercise_id=ex_id, **kw)
+
     def token(self, role: str, **kw) -> dict:
         r = self.client.post(f"{API}/tokens", json={"role": role, **kw}, headers=self.owner)
         assert r.status_code == 201, r.text
@@ -159,7 +163,7 @@ def world(client: TestClient, app, owner) -> World:
                          "search": search, "gap_engine": gap})
     w = World(client, ctx, ctx.service("simulation"), owner, {}, {}, {}, ws, inst, agent, scen["id"], runtime, agents,
               scenarios, mandates, knowledge, search, gap)
-    w.fac, w.aud, w.obs = w.token("facilitator"), w.token("auditor"), w.token("observer")
+    w.fac, w.aud = w.token("facilitator"), w.token("auditor")   # (`w.obs` : voir `World.observer(ex_id)`, toujours lié à un exercice)
     yield w
     w.mgr.shutdown(5)
 

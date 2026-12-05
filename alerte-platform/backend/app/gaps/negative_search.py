@@ -286,8 +286,9 @@ def run_negative_search(search: Any, scope: SearchScope, *, action_code: str | N
                         language_of: Callable[[str], str | None] | None = None) -> NegativeResult:
     """Lecture seule : n'écrit ni index, ni document, ni embedding. `roots_of` (racines des termes) et `language_of` (langue d'un chunk)
     sont facultatifs : sans eux la couverture par terme vaut `None` et aucun passage de langue écartée n'est compté."""
-    cfg = {**C.DEFAULT_NEG_CONFIG, **(cfg or {})}
-    k = int(cfg["k"])
+    # `k` vient UNIQUEMENT de la constante du moteur : `cfg` (réglages libres de l'exercice) n'en fait pas partie — un `k` libre changerait les
+    # résultats sans entrer dans `query_key` (même clé, résultats différents) et pourrait être réglé a posteriori pour obtenir un verdict.
+    k = int(C.DEFAULT_NEG_CONFIG["k"])
     languages = search_languages(languages)
     queries = build_queries(label, languages, synonyms)
     key = query_key(action_code, scope, queries)

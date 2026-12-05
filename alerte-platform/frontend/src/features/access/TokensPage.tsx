@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import { useApiMutation, useApiQuery } from '@/api/hooks'
 import type { TokenCreate, TokenCreated, TokenOut } from '@/api/types'
+import type { Exercise } from '@/api/loose'
 import { useAuth } from '@/app/auth'
 import { Button, Card, ConfirmDialog, EmptyState, Field, Input, OneTimeSecret, PageHeader, QueryState, Select, StatusBadge, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components/ui'
 import { errorMessage } from '@/lib/errors'
@@ -15,18 +16,23 @@ import { fmtDateTime } from '@/lib/format'
 const schema = z.object({
   role: z.enum(['facilitator', 'observer', 'auditor']),
   label: z.string().trim().max(200).optional(),
+  exercise_id: z.string().optional(),
   expires_in_hours: z.preprocess((v) => (v === '' || v === undefined || Number.isNaN(v) ? undefined : Number(v)), z.number().int().min(1).max(8760).optional()),
 })
 type Form = z.input<typeof schema>
+// un observateur n'existe que LIÉ à un exercice (le serveur refuse sinon) : l'exercice est donc obligatoire pour ce rôle
+const needsExercise = (p: z.output<typeof schema>) => p.role === 'observer' && !p.exercise_id
 
 export function TokensPage() {
   const { t } = useTranslation()
   const { isOwner, loading } = useAuth()
   const toast = useToast()
   const q = useApiQuery<TokenOut[]>(keys.tokens, isOwner ? '/tokens' : null)
+  const exercises = useApiQuery<Exercise[]>(keys.exercises(), isOwner ? '/exercises' : null)
   const [secret, setSecret] = useState<TokenCreated | null>(null)
   const [revoking, setRevoking] = useState<TokenOut | null>(null)
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { role: 'observer' } })
+  const { register, handleSubmit, reset, control, setError, formState: { errors } } = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { role: 'observer' } })
+  const role = useWatch({ control, name: 'role' })
   const create = useApiMutation((v: TokenCreate) => api.post<TokenCreated>('/tokens', v), {
     invalidate: [keys.tokens],
     onSuccess: (r) => { setSecret(r); reset({ role: 'observer', label: '' }) },
@@ -47,15 +53,22 @@ export function TokensPage() {
       {secret && <div className="mb-4"><OneTimeSecret value={secret.token} title={t('access.newToken', { role: secret.info.role })} /></div>}
       <Card className="mb-6">
         <h2 className="mb-2 text-lg font-semibold">{t('access.newTokenTitle')}</h2>
-        <form className="grid gap-3 md:grid-cols-4" noValidate onSubmit={handleSubmit((v) => {
+        <form className="grid gap-3 md:grid-cols-5" noValidate onSubmit={handleSubmit((v) => {
           const p = schema.parse(v)
-          create.mutate({ role: p.role, label: p.label || undefined, expires_in_hours: p.expires_in_hours })
+          if (needsExercise(p)) { setError('exercise_id', { message: t('access.exerciseRequired') }); return }
+          create.mutate({ role: p.role, label: p.label || undefined, expires_in_hours: p.expires_in_hours, exercise_id: p.exercise_id || undefined })
         })}>
           <Field label={t('access.role')}>
             <Select {...register('role')}>
               <option value="facilitator">facilitator</option>
               <option value="observer">observer</option>
               <option value="auditor">auditor</option>
+            </Select>
+          </Field>
+          <Field label={t('access.exercise')} error={errors.exercise_id?.message}>
+            <Select {...register('exercise_id')}>
+              <option value="">{role === 'observer' ? t('access.exercisePick') : t('access.exerciseNone')}</option>
+              {(exercises.data ?? []).map((e) => <option key={e.id} value={e.id}>{e.code} — {e.title}</option>)}
             </Select>
           </Field>
           <Field label={t('access.label')}><Input {...register('label')} /></Field>

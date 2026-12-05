@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..contracts import SearchScope
 from ..core.errors import NotFound, Unprocessable
 from . import gaps_port, metrics
+from .eval_operator import blind_result
 from .fixtures import as_utc, list_fixtures, seal_fixture, seal_ok
 from .metrics import not_computed
 from .models import Assessment, BenchmarkItem, BenchmarkSet, EvalQuestion, EvalRun, RubricCriterion
@@ -277,7 +278,9 @@ class EvaluationService:
         self.ctx = ctx
 
     def metrics(self, session: Session, workspace_id: str, exercise_id: str) -> dict[str, Any]:
-        return latest_metrics(session, workspace_id, exercise_id)
+        """Mesures pour les RAPPORTS : toujours projetées « non-opérateur » (un rapport ne porte jamais la capacité d'opérateur ;
+        sinon T3 — numérateur/dénominateur — serait lisible par tout rôle pouvant générer ou lire un rapport)."""
+        return {m: blind_result(False, r) for m, r in latest_metrics(session, workspace_id, exercise_id).items()}
 
     def scorecard(self, session: Session, workspace_id: str, exercise_id: str) -> dict[str, Any]:
         return build_scorecard(session, workspace_id, exercise_id)

@@ -5,6 +5,7 @@ Le même code tourne sur n'importe quelle machine : seule la configuration chang
 """
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -15,13 +16,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="ALERTE_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_prefix="ALERTE_", env_file=None, env_file_encoding="utf-8", extra="ignore"  # le `.env` est résolu par `default_env_file()` (jamais relatif au cwd)
     )
 
     # --- Données -------------------------------------------------------------
     data_dir: Path = Field(default=Path("./data"), description="Racine des données (DB, blobs, index, ancres, exports)")
     db_url: str | None = Field(default=None, description="URL SQLAlchemy ; défaut : SQLite dans data_dir")
     upload_max_mb: int = 100
+
+    # --- Opérateur d'évaluation T3 (capacité DISTINCTE des rôles) -------------
+    # SHA-256 hexadécimal (64 car.) d'une clé d'opérateur. Absent/invalide = AUCUN opérateur : le scellement des fixtures et la lecture
+    # des clés attendues sont refusés à tous, y compris au propriétaire (échec fermé). La clé elle-même n'est jamais stockée ici.
+    eval_operator_key_sha256: str | None = None
 
     # --- Serveur de modèles de génération (n'importe quelle machine) ---------
     llm_mode: Literal["openai_compat", "scripted", "cassette"] = "openai_compat"
@@ -116,6 +122,16 @@ class Settings(BaseSettings):
             d.mkdir(parents=True, exist_ok=True)
 
 
+def default_env_file() -> Path:
+    """Fichier de configuration `.env`, DÉTERMINISTE : `ALERTE_ENV_FILE` s'il est défini (même sens que pour `scripts/llm_target.py`),
+    sinon `backend/.env` à partir de l'emplacement du code — indépendant du répertoire de lancement. Un fichier absent est simplement
+    ignoré (jamais lu ni créé ici). Les variables d'environnement gardent la priorité sur le fichier."""
+    explicit = os.environ.get("ALERTE_ENV_FILE", "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    return Path(__file__).resolve().parents[2] / ".env"
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings(_env_file=default_env_file())

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..audit.events import Visibility
 from ..core.auth import Principal
 from ..core.db import utcnow
-from ..core.errors import Conflict, Forbidden, NotFound, Unprocessable
+from ..core.errors import Conflict, NotFound, Unprocessable
 from ..core.ids import new_id
 from ..workspaces import service as ws_service
 from ..workspaces.schemas import TokenCreate
@@ -38,12 +38,11 @@ KIND_ALIASES = {"kb": "knowledge_base", "document": "document_version", "version
 # --------------------------------------------------------------------------- gardes
 def exercise_guard(session: Session, principal: Principal, exercise_id: str) -> Exercise:
     """NotFound si l'exercice n'appartient pas à l'espace ; Forbidden si le jeton est lié à un autre exercice."""
+    principal.ensure_exercise(exercise_id)  # AVANT la requête : un jeton lié/non lié ne distingue pas « inexistant » de « interdit »
     ex = session.scalar(select(Exercise).where(Exercise.id == exercise_id,
                                                Exercise.workspace_id == principal.workspace_id))
     if ex is None:
         raise NotFound("exercise not found")
-    if principal.exercise_id and principal.exercise_id != ex.id:
-        raise Forbidden("token bound to another exercise", code="workspace.forbidden")
     return ex
 
 
@@ -118,6 +117,8 @@ def create_exercise(ctx: Any, mgr: SimulationManager, p: Principal, body: schema
 
 def list_exercises(session: Session, p: Principal, state: str | None = None) -> list[Exercise]:
     q = select(Exercise).where(Exercise.workspace_id == p.workspace_id).order_by(Exercise.created_at, Exercise.id)
+    if p.is_scope_missing:
+        return []
     if p.exercise_id:
         q = q.where(Exercise.id == p.exercise_id)
     if state:
@@ -317,18 +318,22 @@ def decisions_view(session: Session, p: Principal, ex_id: str, seat: str | None,
     q = select(Decision).where(Decision.exercise_id == ex.id).order_by(Decision.ledger_seq)
     if inject_ref:
         q = q.where(Decision.inject_ref == inject_ref)
+    from ..audit import public_view
+    from ..audit.router import allowed_visibilities
+    public = public_view.is_public_only(allowed_visibilities(p))  # observateur / joueur non lié : liste blanche
     out = []
     for d in session.scalars(q):
         if seat and codes.get(d.seat_id) != seat:
             continue
         cites = session.scalars(select(DecisionCitation).where(DecisionCitation.decision_id == d.id))
-        out.append({"decision_id": d.id, "seat_code": codes.get(d.seat_id), "inject_ref": d.inject_ref,
+        row = ({"decision_id": d.id, "seat_code": codes.get(d.seat_id), "inject_ref": d.inject_ref,
                     "round": d.round, "action": d.action, "action_code": d.action_code, "outcome": d.outcome,
                     "confidence": d.confidence, "options_considered": d.options_considered,
                     "gap_flags": d.gap_flags, "rationale": d.rationale, "evidence_tag": d.evidence_tag,
                     "author": d.author, "status": d.status, "seq": d.ledger_seq,
                     "legal_basis": [{"chunk_id": c.chunk_id, "article": c.article, "quote": c.quote,
                                      "check": c.check_status, "reason": c.check_reason} for c in cites]})
+        out.append(public_view.project_decision(row) if public else row)
     return out
 
 

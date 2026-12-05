@@ -22,7 +22,7 @@ from .schemas import (
 )
 
 router = APIRouter()
-Read = require_role("facilitator", "auditor", "observer")
+Read = require_role("facilitator", "auditor")  # PAS l'observateur (jeton public) : injects, `demands`, modes de panne
 Write = require_role("facilitator")
 
 

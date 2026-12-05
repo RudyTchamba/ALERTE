@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..core.auth import Principal, require_role
 from ..core.context import AppContext, get_ctx, get_session
 from ..core.errors import NotFound
+from . import public_view
 from .events import Visibility
 from .models import LedgerAnchor, LedgerEvent
 
@@ -51,9 +52,11 @@ def allowed_visibilities(p: Principal) -> set[str]:
     """Visibilités lisibles par rôle (filtre serveur — jamais côté client)."""
     if p.role in ("owner", "facilitator", "auditor"):
         return {Visibility.PUBLIC, Visibility.BOARD, Visibility.SEAT, Visibility.AUDIT}
-    if p.role == "player":
+    if p.role == "player" and p.exercise_id and p.seat_id:
         return {Visibility.PUBLIC, Visibility.BOARD, Visibility.SEAT}
-    return {Visibility.PUBLIC}  # observer
+    # observateur, ET joueur non lié à un exercice+siège (sinon il lirait le plateau de tout exercice de l'espace et,
+    # sans siège, tous les événements privés de siège) : le public seulement
+    return {Visibility.PUBLIC}
 
 
 def guard_exercise(ctx: AppContext, session: Session, p: Principal, exercise_id: str) -> None:
@@ -72,8 +75,10 @@ def read_ledger(exercise_id: str, after: int = 0, limit: int = Query(500, ge=1, 
     events = ledger.read(session, exercise_id, after_seq=after, limit=limit,
                          types=[t for t in (types or "").split(",") if t] or None,
                          visibilities=allowed_visibilities(p), seat_id=p.seat_id)
-    return [LedgerEventOut(seq=e.seq, type=e.type, actor=e.actor, seat_id=e.seat_id, sim_time=e.sim_time,
-                           real_time=e.real_time, visibility=e.visibility, payload=e.payload, hash=e.hash)
+    public = public_view.is_public_only(allowed_visibilities(p))  # observateur / joueur non lié : projection à la sortie
+    return [LedgerEventOut(seq=e.seq, type=e.type, actor=public_view.project_actor(e.actor) if public else e.actor, seat_id=e.seat_id,
+                           sim_time=e.sim_time, real_time=e.real_time, visibility=e.visibility,
+                           payload=public_view.project_payload(e.type, e.payload) if public else e.payload, hash=e.hash)
             for e in events]
 
 

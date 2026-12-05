@@ -1,3 +1,4 @@
+{%- macro dv(x) -%}{%- if x.dynamic -%}{{ x.text|bidi }}{%- else -%}{{ x.text }}{%- endif -%}{%- endmacro -%}
 {%- macro tag(label, value) -%}<span>{{ label }}: {{ value if value is not none else "—" }}</span>{%- endmacro -%}
 {%- macro finding(f) -%}
 <div class="finding">
@@ -46,11 +47,11 @@
 </section>
 
 <h2>1. Executive summary</h2>
-{% set s = c.executive_summary %}
+{% set s = c.executive_summary %}{% set pub = c.cover.confidentiality == "public" %}
 {% if not s.gaps_available %}<p class="warn">Gaps service unavailable: findings not assessed.</p>{% else %}
 <ul><li>Findings: <b>{{ s.findings_count }}</b> (severity 3: {{ s.findings_by_severity["3"] }}; 2: {{ s.findings_by_severity["2"] }}; 1: {{ s.findings_by_severity["1"] }})</li>
-<li>Unconfirmed hypotheses: {{ s.hypotheses_count }} · rejected gaps (excluded from summary): {{ s.rejected_count }}</li>{% endif %}
-<li>Decisions recorded: {{ s.decisions_count }} · {{ s.citations_text }}</li></ul>
+{% if pub %}<li>Unconfirmed hypotheses and rejected gaps: withheld in a public report</li>{% else %}<li>Unconfirmed hypotheses: {{ s.hypotheses_count }} · rejected gaps (excluded from summary): {{ s.rejected_count }}</li>{% endif %}{% endif %}
+{% if pub %}<li>Decisions recorded and citation checks: withheld in a public report</li>{% else %}<li>Decisions recorded: {{ s.decisions_count }} · {{ s.citations_text }}</li>{% endif %}</ul>
 {% if s.highlights %}<ul>{% for h in s.highlights %}<li>{{ h|bidi }}</li>{% endfor %}</ul>{% endif %}
 
 <h2>2. Exercise context</h2>
@@ -69,7 +70,7 @@
 
 <h2>5. Unconfirmed hypotheses (agents)</h2>
 <p class="note">These items are not findings: no evidence independent of an agent.</p>
-{% for f in c.hypotheses %}{{ finding(f) }}{% else %}<p>No hypotheses.</p>{% endfor %}
+{% for f in c.hypotheses %}{{ finding(f) }}{% else %}<p>{{ "Withheld in a public report." if pub else "No hypotheses." }}</p>{% endfor %}
 
 <h2>6. International references and precedents</h2>
 {% for r in c.references %}<h3>{{ r.gap_title|bidi }}</h3>{% if r.message %}<p class="warn">{{ r.message }}</p>{% endif %}
@@ -80,12 +81,12 @@
 {% for a in c.improvement_plan %}<tr><td>{{ a.gap_title|bidi }}</td><td>{{ a.recommendation|bidi }}</td><td>{{ a.owner }}</td><td>{{ a.due_date }}</td><td>{{ a.status }}</td><td>{{ a.kpi }}</td></tr>{% endfor %}</table>
 
 <h2>8. Human validations and disputes</h2>
-<p>Summary: {% for k, v in c.reviews.by_status.items() %}{{ k }} {{ v }}{{ ", " if not loop.last }}{% else %}no gaps{% endfor %}.</p>
+<p>Summary: {% for k, v in c.reviews.by_status.items() %}{{ k }} {{ v }}{{ ", " if not loop.last }}{% else %}no gaps{% endfor %}.{% if pub %} Reality labels: withheld in a public report.{% endif %}</p>
 <table><tr><th>Gap</th><th>Reviewer</th><th>Action</th><th>Status</th><th>Reality</th><th>Comment</th></tr>
 {% for h in c.reviews.history %}<tr><td>{{ h.gap_title|bidi }}</td><td>{{ h.reviewer }}</td><td>{{ h.action }}</td><td>{{ h.from_status }} → {{ h.to_status }}</td><td>{{ h.reality_label or "" }}</td><td>{{ (h.comment or "")|bidi }}</td></tr>{% endfor %}</table>
 
 <h2>9. Scorecard (13 ITU AI Readiness dimensions)</h2>
-{% if c.scorecard.status == "not_available" %}<p>Scorecard not available.</p>{% else %}
+{% if c.scorecard.status == "withheld" %}<p>Scorecard withheld in a public report.</p>{% elif c.scorecard.status == "not_available" %}<p>Scorecard not available.</p>{% else %}
 <p>Overall score: {{ "not assessed" if c.scorecard.overall_score is none else "%.2f"|format(c.scorecard.overall_score) }} ({{ c.scorecard.dimensions_assessed }}/{{ c.scorecard.dimensions_total }} dimensions assessed). “not assessed” is not 0.</p>
 <table><tr><th>No.</th><th>Dimension</th><th>Score (0–5)</th><th>State</th></tr>
 {% for d in c.scorecard.dimensions %}<tr><td>{{ d.number }}</td><td>{{ d.name }}</td><td>{{ "not assessed" if d.score is none else "%.2f"|format(d.score) }}</td><td>{{ d.status }}</td></tr>{% endfor %}</table>{% endif %}
@@ -105,5 +106,13 @@
 {% for kb in c.annexes.kb_inventory %}<p><b>{{ kb.code }}</b> {{ kb.name }}</p><ul>{% for d in kb.documents %}<li>{{ d.code }} — {{ d.title }} ({{ d.jurisdiction }}, licence {{ d.license }})</li>{% endfor %}</ul>{% endfor %}
 <h3>A3. Ledger verification</h3>
 <p>{{ "intact" if ver.ok else "FAILED" }} — head seq {{ led.head_seq }} <code>{{ led.head_hash }}</code></p>
-<h3>A4. Rejected gaps (excluded from summary)</h3><ul>{% for g in c.annexes.rejected_gaps %}<li>{{ g.id }} {{ g.title|bidi }}</li>{% endfor %}</ul>
+<h3>A4. Rejected gaps (excluded from summary)</h3>{% if pub %}<p>Withheld in a public report.</p>{% else %}<ul>{% for g in c.annexes.rejected_gaps %}<li>{{ g.id }} {{ g.title|bidi }}</li>{% endfor %}</ul>{% endif %}{% if timeline %}
+<h3>{{ timeline.title }}</h3>
+<p>{{ timeline.intro }}</p>
+<p>{{ dv(timeline.bound) }}</p>
+{% for n in timeline.notices %}<p class="warn">{{ n.text }}</p>
+{% endfor %}{% if timeline.empty %}<p>{{ timeline.empty }}</p>{% endif %}
+<ul>{% for r in timeline.rows %}<li><b>#{{ r.seq }}</b> {% for i in r.head %}{% if i.label %}{{ i.label }}: {% endif %}{% for x in i.vals %}{{ dv(x) }} {% endfor %}{% if not loop.last %}· {% endif %}{% endfor %}
+<ul>{% for i in r.details %}<li>{{ i.label }}{% if i.vals %}: {% for x in i.vals %}{{ dv(x) }} {% endfor %}{% endif %}</li>{% endfor %}{% for n in r.notes %}<li><i>{{ n.text }}</i></li>{% endfor %}</ul></li>{% endfor %}</ul>
+{% if timeline.unrecorded %}<p>{{ timeline.unrecorded_title }}</p><ul>{% for u in timeline.unrecorded %}<li>{{ u }}</li>{% endfor %}</ul>{% endif %}{% endif %}
 </body></html>

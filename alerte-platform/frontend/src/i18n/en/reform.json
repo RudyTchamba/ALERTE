@@ -30,5 +30,6 @@
     "ledger": "The exercise ledger is intact ({{n}} events checked)",
     "anchor": "The document is tied to the right ledger state"
   },
-  "disclaimer": "Draft written by an AI from a simulated exercise. It must be reviewed by lawyers before any follow-up."
+  "disclaimer": "Draft written by an AI from a simulated exercise. It must be reviewed by lawyers before any follow-up.",
+  "withheld": "This document is not publishable: the underlying gap is not confirmed. Only the integrity verification is shown."
 }

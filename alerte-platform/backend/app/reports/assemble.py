@@ -8,19 +8,19 @@ import datetime as dt
 from collections import Counter
 from typing import Any
 
-SCHEMA = "alerte.report/1"
-GENERATOR_VERSION = "reports-1.0"
+from ..audit import timeline as tlm
+from . import canonical as cn
+from . import public
+from .canonical import AI_LABELS, EVIDENCE_LEVELS, ai_label  # noqa: F401  (noms historiques du module)
+
+SCHEMA = "alerte.report/2"            # /2 : ajoute `decision_timeline` (P1) ; /1 reste lisible et rendu à l'identique
+SCHEMAS_READABLE = ("alerte.report/1", "alerte.report/2")
+GENERATOR_VERSION = "reports-1.2"
+REPORT_TIMELINE_MAX_ENTRIES = 500     # volume borné dans le rapport (la projection admet plus) ; la troncature est visible
 ABSENCE_CODES = {"G1", "G3", "G6", "G7", "G8", "G9", "G10"}
 MIN_JURISDICTIONS = 2
-AI_LABELS = {"scripted": "NO AI", "cassette": "REPLAY"}
 SEVERITY_LABEL = {3: "risk to life or rights", 2: "delay, extra cost or poor coordination", 1: "inconvenience"}
 METRIC_ORDER = ("T1", "T2", "T3", "T4", "T5", "T6")
-EVIDENCE_LEVELS = {
-    "documented": "documented: rule + reviewed registry + negative search with no counter-evidence",
-    "observed": "observed: coordinator signal during the simulation",
-    "inferred": "inferred: rule on an incomplete/proposed registry, or signal alone",
-    "hypothesis": "hypothesis: proposed by an agent alone, unconfirmed",
-}
 
 
 def jsonable(obj: Any) -> Any:
@@ -33,12 +33,6 @@ def jsonable(obj: Any) -> Any:
     if isinstance(obj, float) and obj != obj:  # NaN
         return None
     return obj
-
-
-def ai_label(ai_mode: str | None) -> str | None:
-    if ai_mode == "ai":
-        return None
-    return AI_LABELS.get(ai_mode or "", "AI MODE UNDETERMINED")
 
 
 def pct(v: float | None) -> str:
@@ -192,18 +186,9 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
         "models": models, "ai_mode": ai_mode,
     }
     methodology = {
-        "evidence_levels": EVIDENCE_LEVELS,
-        "rules": ["G1 orphaned responsibility", "G2 overlapping mandates", "G3 missing procedure", "G4 missing dependency",
-                  "G5 conflicting objectives", "G6 liability", "G7 inclusion", "G8 AI oversight",
-                  "G9 channel security", "G10 cross-border"],
-        "negative_search": "An absence is tested by searching the exercise corpus. The result is one of: relevant passage found "
-                           "(counter-evidence), possibly relevant passage found, no relevant passage retrieved, inconclusive, or unavailable. "
-                           "A search never proves non-existence: with an incomplete corpus, a degraded search or uncalibrated thresholds "
-                           "the result stays inconclusive.",
-        "findings_vs_hypotheses": "A finding requires at least one non-agent piece of evidence; an agent proposal alone remains a hypothesis (separate section).",
-        "demand_derivation": {str(k): v for k, v in derivations.items()},
-        "demand_derivation_note": "`scenario_author` demands are expectations set by the scenario designer, never official obligations.",
-        "ai_notice": (f"Exercise labelled {label}: the agents are not live AI models." if label else None),
+        "evidence_levels": EVIDENCE_LEVELS, "rules": list(cn.RULES), "negative_search": cn.NEGATIVE_SEARCH,
+        "findings_vs_hypotheses": cn.FINDINGS_VS_HYPOTHESES, "demand_derivation": {str(k): v for k, v in derivations.items()},
+        "demand_derivation_note": cn.DEMAND_DERIVATION_NOTE, "ai_notice": cn.ai_notice(label),
     }
     plan = []
     for g in all_f:
@@ -231,26 +216,34 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
     mets = inp.get("metrics") or {}
     metrics = {m: _metric_view(mets.get(m)) for m in METRIC_ORDER}
 
-    limits = [
-        "FICTITIOUS exercise: the scenario's events, figures and decisions are simulated; this is not a real alert.",
-        f"Corpus: expected/present document coverage {pct(cov.get('ratio'))}; an absence is never proof of non-existence.",
-        "Negative search is lexical/hybrid: a synonym or a document outside the corpus may be missed; human review required.",
-        "Scanned documents: OCR quality may degrade extraction; the languages handled are those of the exercise knowledge bases.",
-        "Improvement plan recommendations are proposals, distinct from observed findings.",
-        "Integrity: any modification or tail deletion of the ledger is detectable from the last exported or published head; "
-        "an administrator controlling the database, anchors and signing key could rewrite the log (not \"tamper-proof\").",
-    ]
+    limits = [cn.LIMIT_FICTITIOUS, cn.limit_corpus(pct(cov.get("ratio"))), cn.LIMIT_NEGATIVE_LEXICAL, cn.LIMIT_OCR, cn.LIMIT_PLAN,
+              cn.LIMIT_INTEGRITY]
     if label:
-        limits.insert(0, f"Label {label}: exercise without a live AI model (mode {ai_mode}); "
-                         "signals from a no-AI mode never count as agent observations.")
+        limits.insert(0, cn.limit_label(label, ai_mode))
     if cover_unavail:
-        limits.append("The gaps service was unavailable: findings, hypotheses and improvement plan not assessed (never 0).")
+        limits.append(cn.LIMIT_GAPS_UNAVAILABLE)
     if verify and not verify.get("ok", True):
         limits.append(f"INTEGRITY ALERT: ledger verification failed ({verify.get('reason')}, first bad entry no. {verify.get('first_bad_seq')}).")
     if any(f["registry_state"] not in (None, "reviewed_complete") for f in findings + hyps):
         limits.append("Mandate registry not fully reviewed for some institutions: their absences remain candidates.")
+    decision_timeline = tlm.build_timeline(
+        inp.get("timeline_events"), snap, led.get("head_seq"), head_hash=led.get("head_hash"), snapshot_sha256=ex.get("snapshot_sha256"),
+        ai_mode=ai_mode, verification=verify or None, max_entries=REPORT_TIMELINE_MAX_ENTRIES,
+        source_error=inp.get("timeline_source_error"))
+    if rp.get("confidentiality") == "public":
+        # un rapport « public » n'embarque pas les textes libres du ledger (titres d'injects, actions : peuvent citer des personnes)
+        for e in decision_timeline["entries"]:
+            e["untrusted_text"] = {}
+            for b in (e.get("fields") or {}).get("legal_basis") or []:
+                b["article"] = None
+        decision_timeline["free_text_withheld"] = True
+    if decision_timeline["status"] != "available" or decision_timeline["truncated"]:
+        limits.append(f"Decision timeline (annex A5): {decision_timeline['status']}"
+                      + (f" ({decision_timeline['reason']})" if decision_timeline["reason"] else "")
+                      + ("; truncated: not the complete timeline" if decision_timeline["truncated"] else "")
+                      + ": never to be read as complete.")
     if sc is None or sc.get("overall_status") != "assessed":
-        limits.append("Scorecard: \"not assessed\" dimensions (≠ 0).")
+        limits.append(cn.LIMIT_SCORECARD)
     for m in METRIC_ORDER:
         if metrics[m]["status"] != "computed":
             limits.append(f"Metric {m}: not computed ({metrics[m]['reason']}) — never counted as 0.")
@@ -269,7 +262,7 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
     refs = [_ref_block(f, by_id[f["id"]]) for f in findings]
     annex_ev = [{"gap_id": f["id"], "kind": e.get("kind"), "role": e.get("role"), "ref": e.get("ref"), "excerpt": e.get("excerpt")}
                 for f in findings + hyps for e in (f["sources"] + f["trace"] + f["counter_evidence"] + f["context_evidence"])]
-    return jsonable({
+    content = jsonable({
         "schema": SCHEMA, "generator_version": GENERATOR_VERSION, "language": "en",
         "banner": label, "title": rp["title"],
         "cover": {
@@ -285,8 +278,10 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
         "executive_summary": summary, "context": context, "methodology": methodology,
         "findings": findings, "hypotheses": hyps, "references": refs, "improvement_plan": plan,
         "reviews": reviews, "scorecard": scorecard, "metrics": metrics,
-        "prior_analyses": {"origin": "analyse antérieure", "links": inp.get("prior_links") or []},
-        "limits": limits,
+        "prior_analyses": {"origin": cn.PRIOR_ORIGIN, "links": inp.get("prior_links") or []},
+        "decision_timeline": decision_timeline, "limits": limits,
         "annexes": {"evidence_index": annex_ev, "kb_inventory": kb.get("inventory") or [], "kb_coverage": cov,
                     "rejected_gaps": rejected, "ledger_verification": verify},
     })
+    # rapport public : liste blanche (constats confirmés seulement), source unique `public.project` ; appliquée aussi à la lecture/au rendu
+    return public.project(content) if rp.get("confidentiality") == "public" else content

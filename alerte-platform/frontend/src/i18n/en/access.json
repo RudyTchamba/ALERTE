@@ -18,7 +18,7 @@
   "signInButton": "Sign in",
   "seatLinkHint": "Players and observers: open the personal link you received (it contains the token after “#”).",
   "tokensTitle": "Access tokens",
-  "tokensHint": "Create facilitator, observer and auditor tokens. A token is displayed once, at creation.",
+  "tokensHint": "Create facilitator, observer (bound to an exercise) and auditor tokens. A token is displayed once, at creation.",
   "ownerOnly": "Only the workspace owner can manage tokens.",
   "newTokenTitle": "Create a token",
   "newToken": "New {{role}} token",
@@ -36,5 +36,9 @@
     "first": "First start, or a new project: create a workspace on the left. You receive an owner token, shown only once: copy it.",
     "existing": "You already have a workspace: paste its token on the right (owner, facilitator, observer or auditor).",
     "demo": "To try ALERTE quickly, create one workspace named « ALERTE — Demonstration » and follow the guide: docs/ALERTE_TESTING_GUIDE.md."
-  }
+  },
+  "exercise": "Exercise",
+  "exercisePick": "— pick an exercise —",
+  "exerciseNone": "Whole workspace",
+  "exerciseRequired": "An observer token must be bound to an exercise."
 }

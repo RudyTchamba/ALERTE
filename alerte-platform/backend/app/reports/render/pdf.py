@@ -16,6 +16,8 @@ from typing import Any, Protocol
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
+from .timeline_view import build_view
+
 RENDER_DIR = Path(__file__).resolve().parent
 _ARABIC = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
 _LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
@@ -172,7 +174,9 @@ def _env() -> Environment:
 
 def render_html(content: dict[str, Any]) -> str:
     led = content["cover"]["ledger"]
-    return _env().get_template("report.html.j2").render(c=content, led=led, ver=led.get("verify") or {})
+    return _env().get_template("report.html.j2").render(c=content, led=led, ver=led.get("verify") or {},
+                                                        timeline=build_view(content.get("decision_timeline"), content.get("language"),
+                                                                            (content.get("cover") or {}).get("confidentiality") == "public"))
 
 
 def render_pdf(content: dict[str, Any], renderer: PdfRenderer | None = None, identifier: bytes | None = None) -> bytes:

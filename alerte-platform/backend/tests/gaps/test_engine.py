@@ -212,6 +212,18 @@ def test_commitment_and_snapshot_hash_match_the_simulation_formulas(env):
     assert compute_commitment(s, reg) == sim.commitment_hash(s, reg)
 
 
+def test_commitment_covers_demands_mandates_actions_registry_but_not_the_rules(env, monkeypatch):
+    """Formule documentée (doc 09 §9.9 #12) : les règles G1–G10 ont leur propre `rules_sha256`, hors de `commitment_sha256`. Changer la
+    formule invaliderait tous les engagements déjà déclarés : ce test la fige."""
+    from app.gaps import commitment as cm
+    s = {**snap(), "workspace_id": "W"}
+    reg = {H.INST["A"]: "reviewed_complete"}
+    base = cm.compute_commitment(s, reg)
+    monkeypatch.setattr(cm, "rules_digest", lambda: {"changed": True})
+    assert cm.compute_commitment(s, reg) == base and cm.rules_sha256() != ""
+    assert cm.compute_commitment(s, {H.INST["A"]: "partial"}) != base
+
+
 def test_hooks_incremental_then_final_marks_stale_and_keeps_reviews(env):
     s = H.snapshot([H.inject("inj-001", 1, ["a1"]), H.inject("inj-002", 2, ["a2"])], ACT)
     env.put_exercise("EX1", s)
@@ -246,7 +258,7 @@ def test_hook_errors_do_not_break_the_exercise(env):
 
 def test_detect_requires_facilitator_and_same_workspace(env):
     env.put_exercise("EX1", snap())
-    assert env.detect("EX1", env.token("observer")).status_code == 403
+    assert env.detect("EX1", env.token("observer", exercise_id="EX1")).status_code == 403
     assert env.detect("EX1", {}).status_code == 401
     # autre espace : le snapshot appartient à A
     r = env.client.post(f"{API}/workspaces", json={"name": "B"}, headers=env.owner)

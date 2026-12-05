@@ -192,6 +192,25 @@ def test_signals_of_scripted_exercise_are_never_observed():
     assert cas.evidence_basis == "observed"
 
 
+def test_signal_flagged_scripted_by_the_engine_is_never_observed_even_in_an_ai_exercise():
+    """Phase D : le moteur marque `scripted` un signal d'un inject où intervient un siège scripté, même si l'exercice n'est pas `scripted`."""
+    ov = gap_ev(11, "CLAIM_OVERLAP", action_code="a1")
+    ov["payload"]["scripted"] = True
+    c = by(run(snap(ai_mode="ai"), [mandate("m1", "B", "duty", "a1")], events=[ov]), "G2")
+    assert c.evidence_basis == "inferred" and c.scripted and c.observed_signals == 0
+    assert any("scripted" in n for n in c.notes) and c.signals[0]["scripted"] is True and c.signals[0]["observed"] is False
+    # le même signal sans drapeau reste observé (le drapeau ne dépend que du moteur)
+    plain = by(run(snap(ai_mode="ai"), [mandate("m1", "B", "duty", "a1")], events=[gap_ev(11, "CLAIM_OVERLAP", action_code="a1")]), "G2")
+    assert plain.evidence_basis == "observed" and plain.observed_signals == 1
+
+
+def test_weak_signal_does_not_promote_an_inferred_rule_candidate_to_observed():
+    """Phase D : un signal dont la fiche n'est pas « observable » (ORPHAN_REQUEST) ne fait pas passer un candidat de règle inféré à observé."""
+    orphan = gap_ev(10, "ORPHAN_REQUEST", action_code="a1")
+    g1 = by(run(snap(), [], events=[orphan]), "G1")
+    assert g1 is not None and g1.evidence_basis != "observed"
+
+
 def test_agent_hypothesis_alone_is_not_a_finding():
     dec = ev(20, "DECISION", {"decision_id": "D1", "seat_code": "SA", "inject_ref": "inj-001", "action_code": "a1",
                               "outcome": "refer", "author": "agent",

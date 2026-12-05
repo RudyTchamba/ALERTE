@@ -352,6 +352,9 @@ class AgentRuntime:
                 raw, pl = self._llm(run, msgs, env.envelope_schema(["decide"]), key + ":c", retried=True)
             except _Outage:
                 raw = None
+            except _Budget:   # budget épuisé AU retry : la décision déjà produite est conservée (non vérifiée), jamais perdue ni rejouée
+                raw = None
+                run.error("budget", f"citation retry skipped: LLM call budget reached ({self.settings.max_llm_calls})", "continue")
             if raw is not None:
                 act2, err = env.parse_envelope(raw.text)
                 if isinstance(act2, env.DecideAction):

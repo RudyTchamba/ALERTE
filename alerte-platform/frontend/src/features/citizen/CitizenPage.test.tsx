@@ -48,6 +48,16 @@ describe('CitizenPage', () => {
     expect(screen.getByText(/<status>Exercise<\/status>/)).toBeInTheDocument()
   })
 
+  it('degrades gracefully when the public projection withholds inject title/body (observer token)', async () => {
+    const projected = { ...issued, author: null, inject_title: null, action: 'ACT_ALERT', action_code: 'ACT_ALERT' }
+    mockFetch({ [`GET /exercises/${EX}/public-alerts`]: { ...base, state: 'completed', verdict: 'silent', alerts: [{ ...projected, status: 'blocked' as const, cap_xml: undefined }],
+                hazard: { sim_time: 'J1 06:00', title: null, body: null, area: "Crue de l'Extrême-Nord" } } })
+    renderPage(<CitizenPage />, { token: null })
+    await userEvent.setup().click(await screen.findByRole('button', { name: /enable alerts/i }))
+    expect(screen.getByText(/a simulated event/)).toBeInTheDocument()
+    expect(screen.queryByText('Crue du Logone')).not.toBeInTheDocument()
+  })
+
   it('explains the silence when the exercise ends without any verified alert', async () => {
     const blocked = { ...issued, status: 'blocked' as const, cap_xml: undefined }
     mockFetch({ [`GET /exercises/${EX}/public-alerts`]: { ...base, state: 'completed', verdict: 'silent', alerts: [blocked] } })
