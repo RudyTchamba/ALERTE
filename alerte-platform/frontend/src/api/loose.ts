@@ -536,7 +536,7 @@ export interface ReportVersionSummary {
 }
 export interface ReportVersion extends ReportVersionSummary {
   content: Record<string, unknown>
-  artifacts: { format: string; sha256: string; bytes: number; renderer: string | null }[]
+  artifacts: { format: string; sha256: string; bytes: number; renderer: string | null; renderer_stamp?: string | null }[]
 }
 export interface ReportFinding {
   id: string
@@ -562,6 +562,21 @@ export interface Report {
   version_list?: ReportVersionSummary[]
   findings?: ReportFinding[]
 }
+/** Chronologie des décisions (`content.decision_timeline`, schéma alerte.report/2) : tout est lu défensivement, rien n'est recalculé. */
+export interface TimelineText { text?: unknown; truncated?: unknown; original_length?: unknown }
+export interface TimelineEntry {
+  seq?: unknown; kind?: unknown; real_time?: unknown; sim_time?: unknown; inject_ref?: unknown; round?: unknown; seat?: unknown; institution?: unknown
+  controller_at_act?: unknown; controller_basis?: unknown; seat_controller?: unknown; provider?: unknown; controller_conflict?: unknown
+  fields?: Record<string, unknown>; untrusted_text?: Record<string, TimelineText>; corrected_by?: unknown; corrected_by_total?: unknown
+  omitted_refs?: { in_reply_to?: unknown; linked_replies?: unknown; corrected_by?: unknown; corrects?: unknown }
+}
+export interface DecisionTimeline {
+  timeline_version?: unknown; effective_to_seq?: unknown; head_hash?: unknown; status?: unknown; reason?: unknown; as_of_seq?: unknown; ai_mode?: unknown; truncated?: unknown
+  free_text_withheld?: unknown; verification?: { ok?: unknown; first_bad_seq?: unknown; reason?: unknown }
+  truncation?: Record<string, unknown>; counts?: Record<string, unknown>; unrecorded_notes?: unknown
+  entries?: TimelineEntry[]; links?: { kind?: unknown; from_seq?: unknown; to_seq?: unknown }[]
+}
+
 export interface ReportCompare {
   report_id: string
   a: { id: string; version_no: number; content_sha256: string }

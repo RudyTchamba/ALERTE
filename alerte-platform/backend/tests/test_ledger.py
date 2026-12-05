@@ -187,7 +187,9 @@ def test_ledger_http_routes_enforce_workspace_guard_and_role_visibility(client: 
     assert client.get(f"{API}/exercises/{ex}/ledger", headers=owner).status_code == 404
     ctx.services["exercise_guard"] = lambda session, p, exercise_id: None
     obs = auth(client.post(f"{API}/tokens", json={"role": "observer"}, headers=owner).json()["token"])
-    assert [e["payload"]["k"] for e in client.get(f"{API}/exercises/{ex}/ledger", headers=obs).json()] == ["pub"]
+    seen = client.get(f"{API}/exercises/{ex}/ledger", headers=obs).json()
+    assert [e["type"] for e in seen] == ["INJECT"] and "audit" not in str(seen)  # l'observateur : événement PUBLIC seul, charge utile projetée (liste blanche)
+    assert [e["payload"]["k"] for e in client.get(f"{API}/exercises/{ex}/ledger", headers=owner).json()] == ["pub", "audit"]
     assert len(client.get(f"{API}/exercises/{ex}/ledger", headers=owner).json()) == 2
     assert client.get(f"{API}/exercises/{ex}/ledger/verify", headers=obs).status_code == 403
     v = client.get(f"{API}/exercises/{ex}/ledger/verify", headers=owner).json()

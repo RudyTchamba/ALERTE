@@ -30,6 +30,28 @@ def guard(ctx: AppContext, session: Session, p: Principal, exercise_id: str) -> 
     g(session, p, exercise_id)
 
 
+def _blind_fixture(p: Principal, view: dict[str, Any]) -> dict[str, Any]:
+    """T3 en aveugle : la clé attendue (= empreinte d'une lacune) n'est montrée qu'au PROPRIÉTAIRE ; les autres rôles voient
+    l'identifiant, l'étiquette et la validité du scellé (le condensat du scellé, dérivé de la clé, est aussi réservé au propriétaire)."""
+    if p.role == "owner":
+        return view
+    return {k: v for k, v in view.items() if k not in ("expected_gap_key", "sealed_sha256")}
+
+
+def _blind_result(p: Principal, res: Any) -> Any:
+    """Même règle pour un résultat de métrique : `missed_fixtures[].expected_gap_key` est retiré (étiquettes et comptes restent).
+    Le résultat stocké (`eval_run.result`) n'est pas modifié : la projection se fait à la sortie."""
+    if p.role == "owner" or not isinstance(res, dict):
+        return res
+    out = {k: v for k, v in res.items() if k != "sealed_sha256"}  # le scellé est un condensat de la clé : hors de portée des non-propriétaires
+    if isinstance(out.get("new_gaps"), list):  # l'identité d'une « nouvelle » lacune permettrait de déduire par complément la clé des fixtures trouvées
+        out["new_gaps_count"] = len(out.pop("new_gaps"))
+    if isinstance(out.get("missed_fixtures"), list):
+        out["missed_fixtures"] = [{k: v for k, v in f.items() if k != "expected_gap_key"} if isinstance(f, dict) else f
+                                  for f in out["missed_fixtures"]]
+    return out
+
+
 def _norm_metric(metric: str) -> str:
     m = metric.strip()
     return m.upper() if m[:1] in "tT" and len(m) == 2 else m.lower()
@@ -40,7 +62,7 @@ def get_metrics(exercise_id: str, p: Principal = Depends(Read), session: Session
                 ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     guard(ctx, session, p, exercise_id)
     return {"exercise_id": exercise_id, "thresholds": THRESHOLDS,
-            "metrics": service.latest_metrics(session, p.workspace_id, exercise_id)}
+            "metrics": {m: _blind_result(p, r) for m, r in service.latest_metrics(session, p.workspace_id, exercise_id).items()}}
 
 
 @router.post("/evaluation/exercises/{exercise_id}/run", tags=["evaluation"])
@@ -48,10 +70,10 @@ def run(exercise_id: str, metric: str, kb_id: list[str] = Query(default=[]), sce
         clone_id: list[str] = Query(default=[]), benchmark_set_id: str | None = None, max_gaps: int = 0,
         p: Principal = Depends(Write), session: Session = Depends(get_session), ctx: AppContext = Depends(get_ctx)):
     guard(ctx, session, p, exercise_id)
-    return service.run_metric(ctx, session, p.workspace_id, exercise_id, _norm_metric(metric),
-                              kb_ids=kb_id, scenario_code=scenario_code, clone_ids=clone_id,
-                              benchmark_set_id=benchmark_set_id, max_gaps=max_gaps,
-                              guard=lambda i: guard(ctx, session, p, i))
+    return _blind_result(p, service.run_metric(ctx, session, p.workspace_id, exercise_id, _norm_metric(metric),
+                                               kb_ids=kb_id, scenario_code=scenario_code, clone_ids=clone_id,
+                                               benchmark_set_id=benchmark_set_id, max_gaps=max_gaps,
+                                               guard=lambda i: guard(ctx, session, p, i)))
 
 
 # --- T1 : jeu de questions ---------------------------------------------------------------------------------
@@ -80,12 +102,12 @@ async def import_questions(kb_id: str, file: UploadFile = File(...), p: Principa
 def seal(body: FixtureIn, p: Principal = Depends(Write), session: Session = Depends(get_session)):
     fx = service.add_fixture(session, p.workspace_id, body.scenario_code, body.expected_gap_key, body.label,
                              body.description, p.label or p.token_id)
-    return public_view(fx)
+    return _blind_fixture(p, public_view(fx))
 
 
 @router.get("/evaluation/fixtures", tags=["evaluation"])
 def get_fixtures(scenario_code: str, p: Principal = Depends(Read), session: Session = Depends(get_session)):
-    return [public_view(f) for f in list_fixtures(session, p.workspace_id, scenario_code)]
+    return [_blind_fixture(p, public_view(f)) for f in list_fixtures(session, p.workspace_id, scenario_code)]
 
 
 # --- benchmark externe --------------------------------------------------------------------------------------

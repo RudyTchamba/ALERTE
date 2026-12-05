@@ -171,7 +171,7 @@ def test_workspace_isolation_and_roles(mclient, h, h2, knowledge):
     assert r.status_code in (404, 422)
     tok = mclient.post(f"{API}/tokens", json={"role": "observer"}, headers=h).json()["token"]
     ob = {"Authorization": f"Bearer {tok}"}
-    assert mclient.get(f"{API}/mandates", headers=ob).status_code == 200
+    assert mclient.get(f"{API}/mandates", headers=ob).status_code == 403  # jeton observateur = public : le registre des mandats est interne
     assert mclient.post(f"{API}/actions", json={"code": "z", "label": "Z", "derivation": "referential"}, headers=ob).status_code == 403
     assert mclient.get(f"{API}/mandates").status_code == 401
 

@@ -280,7 +280,7 @@ def test_isolation_roles_and_reference_guards(client, env):  # noqa: ANN001
     oc = client.post(f"{API}/institutions", json={"code": "ZZ", "name": "ZZ"}, headers=other).json()["id"]
     assert client.put(f"{API}/injects/{inj['id']}/recipients", json={"institution_ids": [oc]}, headers=h).status_code == 404
     obs = auth(client.post(f"{API}/tokens", json={"role": "observer"}, headers=h).json()["token"])
-    assert client.get(f"{API}/scenarios", headers=obs).status_code == 200
+    assert client.get(f"{API}/scenarios", headers=obs).status_code == 403  # jeton observateur = public : plus de lecture des scénarios
     assert client.post(f"{API}/scenarios", json={"code": "Q", "title": "q"}, headers=obs).status_code == 403
     pl = auth(client.post(f"{API}/tokens", json={"role": "player"}, headers=h).json()["token"])
     assert client.get(f"{API}/scenarios", headers=pl).status_code == 403

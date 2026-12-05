@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import timeline_view as tlv
+
 SEV = {3: "3 (life/rights)", 2: "2 (delay/coordination)", 1: "1 (inconvenience)"}
 
 
@@ -131,5 +133,8 @@ def render_markdown(c: dict[str, Any]) -> str:
     out += ["", f"Document coverage: {cov.get('present')}/{cov.get('expected')}" + (f" (missing: {', '.join(cov.get('missing') or [])})" if cov.get("missing") else ""), "",
             "### A3. Ledger verification", "", f"- Result: {'intact' if ver.get('ok') else 'failed'}; head seq {led.get('head_seq')} `{led.get('head_hash')}`",
             "", "### A4. Rejected gaps (excluded from summary)", ""] + [f"- `{g['id']}` {g['title']}" for g in a["rejected_gaps"]]
+    tl_view = tlv.build_view(c.get("decision_timeline"), c.get("language"), (c.get("cover") or {}).get("confidentiality") == "public")
+    if tl_view is not None:           # contenu /1 : aucune section ajoutée, sortie identique
+        out += tlv.render_markdown_section(tl_view)
     out += ["", "---", f"Render derived from the structured JSON (version {cv['version_no']}). Ledger head: seq {led.get('head_seq')} `{led.get('head_hash')}`.", ""]
     return "\n".join(out)

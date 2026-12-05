@@ -28,6 +28,19 @@ Any_ = require_role("facilitator", "player", "observer", "auditor")  # lecture :
 Write = require_role("facilitator")  # `owner` est toujours autorisé
 
 
+def _internal(p: Principal) -> bool:
+    return p.role in ("owner", "facilitator", "auditor")
+
+
+def _public_country(p: Principal, c: CountryOut) -> CountryOut:
+    """Observateur (jeton public) et joueur : pas de notes libres sur un pays."""
+    return c if _internal(p) else c.model_copy(update={"notes": None})
+
+
+def _public_institution(p: Principal, i: InstitutionOut) -> InstitutionOut:
+    return i if _internal(p) else i.model_copy(update={"description": None})
+
+
 @router.post("/workspaces", response_model=WorkspaceCreated, status_code=status.HTTP_201_CREATED, tags=["workspaces"])
 def create_workspace(body: WorkspaceCreate, request: Request, session: Session = Depends(get_session),
                      ctx: AppContext = Depends(get_ctx)) -> WorkspaceCreated:
@@ -69,8 +82,12 @@ def list_tokens(p: Principal = Depends(require_role()), session: Session = Depen
 
 
 @router.post("/tokens", response_model=TokenCreated, status_code=201, tags=["workspaces"])
-def create_token(body: TokenCreate, p: Principal = Depends(Write), session: Session = Depends(get_session)):
-    plain, row = service.create_token(session, p, body)
+def create_token(body: TokenCreate, p: Principal = Depends(Write), session: Session = Depends(get_session),
+                 ctx: AppContext = Depends(get_ctx)):
+    guard = ctx.services.get("exercise_guard")
+    if guard is None and (body.exercise_id or p.exercise_id):
+        raise RuntimeError("exercise_guard not registered")  # fail-closed : jamais de jeton lié non vérifié
+    plain, row = service.create_token(session, p, body, guard)
     return TokenCreated(token=plain, info=TokenOut.model_validate(row))
 
 
@@ -83,7 +100,7 @@ def revoke_token(token_id: str, p: Principal = Depends(Write), session: Session 
 # --- pays ---------------------------------------------------------------------------------------
 @router.get("/countries", response_model=list[CountryOut], tags=["workspaces"])
 def list_countries(include_archived: bool = False, p: Principal = Depends(Any_), session: Session = Depends(get_session)):
-    return [CountryOut.model_validate(c) for c in service.list_countries(session, p.workspace_id, include_archived)]
+    return [_public_country(p, CountryOut.model_validate(c)) for c in service.list_countries(session, p.workspace_id, include_archived)]
 
 
 @router.post("/countries", response_model=CountryOut, status_code=201, tags=["workspaces"])
@@ -93,7 +110,7 @@ def create_country(body: CountryCreate, p: Principal = Depends(Write), session: 
 
 @router.get("/countries/{country_id}", response_model=CountryOut, tags=["workspaces"])
 def get_country(country_id: str, p: Principal = Depends(Any_), session: Session = Depends(get_session)):
-    return CountryOut.model_validate(service.get_country(session, p.workspace_id, country_id))
+    return _public_country(p, CountryOut.model_validate(service.get_country(session, p.workspace_id, country_id)))
 
 
 @router.patch("/countries/{country_id}", response_model=CountryOut, tags=["workspaces"])
@@ -116,7 +133,8 @@ def delete_country(country_id: str, p: Principal = Depends(Write), session: Sess
 @router.get("/institutions", response_model=list[InstitutionOut], tags=["workspaces"])
 def list_institutions(country_id: str | None = None, include_archived: bool = False,
                       p: Principal = Depends(Any_), session: Session = Depends(get_session)):
-    return [InstitutionOut.model_validate(i) for i in service.list_institutions(session, p.workspace_id, country_id, include_archived)]
+    return [_public_institution(p, InstitutionOut.model_validate(i))
+            for i in service.list_institutions(session, p.workspace_id, country_id, include_archived)]
 
 
 @router.post("/institutions", response_model=InstitutionOut, status_code=201, tags=["workspaces"])
@@ -126,7 +144,7 @@ def create_institution(body: InstitutionCreate, p: Principal = Depends(Write), s
 
 @router.get("/institutions/{institution_id}", response_model=InstitutionOut, tags=["workspaces"])
 def get_institution(institution_id: str, p: Principal = Depends(Any_), session: Session = Depends(get_session)):
-    return InstitutionOut.model_validate(service.get_institution(session, p.workspace_id, institution_id))
+    return _public_institution(p, InstitutionOut.model_validate(service.get_institution(session, p.workspace_id, institution_id)))
 
 
 @router.patch("/institutions/{institution_id}", response_model=InstitutionOut, tags=["workspaces"])

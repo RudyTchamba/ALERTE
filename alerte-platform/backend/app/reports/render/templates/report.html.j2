@@ -1,3 +1,4 @@
+{%- macro dv(x) -%}{%- if x.dynamic -%}{{ x.text|bidi }}{%- else -%}{{ x.text }}{%- endif -%}{%- endmacro -%}
 {%- macro tag(label, value) -%}<span>{{ label }}: {{ value if value is not none else "—" }}</span>{%- endmacro -%}
 {%- macro finding(f) -%}
 <div class="finding">
@@ -105,5 +106,13 @@
 {% for kb in c.annexes.kb_inventory %}<p><b>{{ kb.code }}</b> {{ kb.name }}</p><ul>{% for d in kb.documents %}<li>{{ d.code }} — {{ d.title }} ({{ d.jurisdiction }}, licence {{ d.license }})</li>{% endfor %}</ul>{% endfor %}
 <h3>A3. Ledger verification</h3>
 <p>{{ "intact" if ver.ok else "FAILED" }} — head seq {{ led.head_seq }} <code>{{ led.head_hash }}</code></p>
-<h3>A4. Rejected gaps (excluded from summary)</h3><ul>{% for g in c.annexes.rejected_gaps %}<li>{{ g.id }} {{ g.title|bidi }}</li>{% endfor %}</ul>
+<h3>A4. Rejected gaps (excluded from summary)</h3><ul>{% for g in c.annexes.rejected_gaps %}<li>{{ g.id }} {{ g.title|bidi }}</li>{% endfor %}</ul>{% if timeline %}
+<h3>{{ timeline.title }}</h3>
+<p>{{ timeline.intro }}</p>
+<p>{{ dv(timeline.bound) }}</p>
+{% for n in timeline.notices %}<p class="warn">{{ n.text }}</p>
+{% endfor %}{% if timeline.empty %}<p>{{ timeline.empty }}</p>{% endif %}
+<ul>{% for r in timeline.rows %}<li><b>#{{ r.seq }}</b> {% for i in r.head %}{% if i.label %}{{ i.label }}: {% endif %}{% for x in i.vals %}{{ dv(x) }} {% endfor %}{% if not loop.last %}· {% endif %}{% endfor %}
+<ul>{% for i in r.details %}<li>{{ i.label }}{% if i.vals %}: {% for x in i.vals %}{{ dv(x) }} {% endfor %}{% endif %}</li>{% endfor %}{% for n in r.notes %}<li><i>{{ n.text }}</i></li>{% endfor %}</ul></li>{% endfor %}</ul>
+{% if timeline.unrecorded %}<p>{{ timeline.unrecorded_title }}</p><ul>{% for u in timeline.unrecorded %}<li>{{ u }}</li>{% endfor %}</ul>{% endif %}{% endif %}
 </body></html>

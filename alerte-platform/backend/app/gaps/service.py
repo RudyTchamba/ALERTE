@@ -233,6 +233,23 @@ def link_reference(session: Session, workspace_id: str, gap_id: str, reference_i
     return row
 
 
+def gap_id_of_reference_link(session: Session, workspace_id: str, ref_id: str) -> str:
+    """Lacune d'un lien lacune↔référence (pour contrôler l'isolation par exercice AVANT toute écriture)."""
+    gid = session.scalar(select(GapReference.gap_id).join(Gap, Gap.id == GapReference.gap_id)
+                         .where(GapReference.id == ref_id, Gap.workspace_id == workspace_id))
+    if gid is None:
+        raise NotFound("link not found")
+    return gid
+
+
+def gap_id_of_improvement(session: Session, workspace_id: str, action_id: str) -> str:
+    gid = session.scalar(select(ImprovementAction.gap_id).where(ImprovementAction.id == action_id,
+                                                                ImprovementAction.workspace_id == workspace_id))
+    if gid is None:
+        raise NotFound("improvement action not found")
+    return gid
+
+
 def patch_gap_reference(session: Session, workspace_id: str, ref_id: str, **changes: Any) -> GapReference:
     row = session.scalar(select(GapReference).join(Gap, Gap.id == GapReference.gap_id)
                          .where(GapReference.id == ref_id, Gap.workspace_id == workspace_id))
@@ -302,7 +319,7 @@ def compare(session: Session, workspace_id: str, role: str, a: str, b: str) -> d
     ga, gb = load(a), load(b)
 
     def brief(g: Gap) -> dict[str, Any]:
-        return {"id": g.id, "fingerprint": g.fingerprint, "code": g.code, "action_code": g.action_code, "title": g.title,
+        return {"id": g.id, "fingerprint": g.fingerprint if role != "observer" else "", "code": g.code, "action_code": g.action_code, "title": g.title,
                 "severity": g.severity, "validation_status": g.validation_status, "evidence_basis": g.evidence_basis}
 
     persistent = [{"a": brief(ga[f]), "b": brief(gb[f]), "severity_changed": ga[f].severity != gb[f].severity,

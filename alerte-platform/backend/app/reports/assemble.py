@@ -8,8 +8,13 @@ import datetime as dt
 from collections import Counter
 from typing import Any
 
-SCHEMA = "alerte.report/1"
-GENERATOR_VERSION = "reports-1.0"
+from ..audit import timeline as tlm
+from . import public
+
+SCHEMA = "alerte.report/2"            # /2 : ajoute `decision_timeline` (P1) ; /1 reste lisible et rendu à l'identique
+SCHEMAS_READABLE = ("alerte.report/1", "alerte.report/2")
+GENERATOR_VERSION = "reports-1.2"
+REPORT_TIMELINE_MAX_ENTRIES = 500     # volume borné dans le rapport (la projection admet plus) ; la troncature est visible
 ABSENCE_CODES = {"G1", "G3", "G6", "G7", "G8", "G9", "G10"}
 MIN_JURISDICTIONS = 2
 AI_LABELS = {"scripted": "NO AI", "cassette": "REPLAY"}
@@ -249,6 +254,22 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
         limits.append(f"INTEGRITY ALERT: ledger verification failed ({verify.get('reason')}, first bad entry no. {verify.get('first_bad_seq')}).")
     if any(f["registry_state"] not in (None, "reviewed_complete") for f in findings + hyps):
         limits.append("Mandate registry not fully reviewed for some institutions: their absences remain candidates.")
+    decision_timeline = tlm.build_timeline(
+        inp.get("timeline_events"), snap, led.get("head_seq"), head_hash=led.get("head_hash"), snapshot_sha256=ex.get("snapshot_sha256"),
+        ai_mode=ai_mode, verification=verify or None, max_entries=REPORT_TIMELINE_MAX_ENTRIES,
+        source_error=inp.get("timeline_source_error"))
+    if rp.get("confidentiality") == "public":
+        # un rapport « public » n'embarque pas les textes libres du ledger (titres d'injects, actions : peuvent citer des personnes)
+        for e in decision_timeline["entries"]:
+            e["untrusted_text"] = {}
+            for b in (e.get("fields") or {}).get("legal_basis") or []:
+                b["article"] = None
+        decision_timeline["free_text_withheld"] = True
+    if decision_timeline["status"] != "available" or decision_timeline["truncated"]:
+        limits.append(f"Decision timeline (annex A5): {decision_timeline['status']}"
+                      + (f" ({decision_timeline['reason']})" if decision_timeline["reason"] else "")
+                      + ("; truncated: not the complete timeline" if decision_timeline["truncated"] else "")
+                      + ": never to be read as complete.")
     if sc is None or sc.get("overall_status") != "assessed":
         limits.append("Scorecard: \"not assessed\" dimensions (≠ 0).")
     for m in METRIC_ORDER:
@@ -269,7 +290,7 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
     refs = [_ref_block(f, by_id[f["id"]]) for f in findings]
     annex_ev = [{"gap_id": f["id"], "kind": e.get("kind"), "role": e.get("role"), "ref": e.get("ref"), "excerpt": e.get("excerpt")}
                 for f in findings + hyps for e in (f["sources"] + f["trace"] + f["counter_evidence"] + f["context_evidence"])]
-    return jsonable({
+    content = jsonable({
         "schema": SCHEMA, "generator_version": GENERATOR_VERSION, "language": "en",
         "banner": label, "title": rp["title"],
         "cover": {
@@ -286,7 +307,9 @@ def assemble(inp: dict[str, Any]) -> dict[str, Any]:
         "findings": findings, "hypotheses": hyps, "references": refs, "improvement_plan": plan,
         "reviews": reviews, "scorecard": scorecard, "metrics": metrics,
         "prior_analyses": {"origin": "analyse antérieure", "links": inp.get("prior_links") or []},
-        "limits": limits,
+        "decision_timeline": decision_timeline, "limits": limits,
         "annexes": {"evidence_index": annex_ev, "kb_inventory": kb.get("inventory") or [], "kb_coverage": cov,
                     "rejected_gaps": rejected, "ledger_verification": verify},
     })
+    # rapport public : liste blanche (constats confirmés seulement), source unique `public.project` ; appliquée aussi à la lecture/au rendu
+    return public.project(content) if rp.get("confidentiality") == "public" else content

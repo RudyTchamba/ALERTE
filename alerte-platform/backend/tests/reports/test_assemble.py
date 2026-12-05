@@ -30,7 +30,7 @@ def test_findings_and_hypotheses_are_separated_and_rejected_excluded():
     s = c["executive_summary"]
     assert s["findings_count"] == 2 and s["hypotheses_count"] == 2 and s["rejected_count"] == 1
     assert s["findings_by_severity"] == {"3": 1, "2": 1, "1": 0}
-    assert c["schema"] == "alerte.report/1" and c["cover"]["ledger"]["head_seq"] == 9
+    assert c["schema"] == "alerte.report/2" and "decision_timeline" in c and c["cover"]["ledger"]["head_seq"] == 9
 
 
 def test_no_ai_label_in_cover_and_content():

@@ -25,7 +25,7 @@ from .schemas import (
 )
 
 router = APIRouter()
-Read = require_role("facilitator", "observer", "auditor")
+Read = require_role("facilitator", "auditor")  # PAS l'observateur (jeton public) : mandats, justifications, citations
 Write = require_role("facilitator")
 
 

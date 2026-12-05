@@ -8,6 +8,7 @@ import { useApiMutation, useApiQuery } from '@/api/hooks'
 import type { Exercise, JobRef, Report, ReportCompare, ReportVersion } from '@/api/loose'
 import { Badge, Button, Card, EmptyState, Field, Input, Mono, PageHeader, QueryState, Section, Select, StatusBadge, Table, TBody, Td, Textarea, Th, THead, Tr, useToast } from '@/components/ui'
 import { JobProgress } from '@/features/kb/JobProgress'
+import { DecisionTimelineSection } from './DecisionTimeline'
 import { errorMessage } from '@/lib/errors'
 import { fmtBytes, fmtDateTime } from '@/lib/format'
 
@@ -73,6 +74,17 @@ function ReportList() {
   )
 }
 
+/** JSON brut conservé (déroulant, replié par défaut) : n'est construit que lorsqu'on l'ouvre (le contenu peut peser plusieurs Mo). */
+function RawContent({ content, label }: { content: unknown; label: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer text-sm font-medium">{label}</summary>
+      {open && <pre className="mt-2 max-h-96 overflow-auto rounded bg-surface2 p-2 text-xs whitespace-pre-wrap">{JSON.stringify(content ?? {}, null, 2)}</pre>}
+    </details>
+  )
+}
+
 function ReportDetail({ id }: { id: string }) {
   const { t } = useTranslation()
   const toast = useToast()
@@ -131,6 +143,7 @@ function ReportDetail({ id }: { id: string }) {
                 <Section title={t('reports.selected')}>
                   <QueryState q={v} what="(/report-versions)">
                     {(rv) => (
+                      <>
                       <Card>
                         <div className="mb-3 flex flex-wrap items-center gap-2">
                           <StatusBadge status={rv.status} />
@@ -138,8 +151,10 @@ function ReportDetail({ id }: { id: string }) {
                           {FORMATS.map((fm) => <Button key={fm} onClick={() => void api.download(`/report-versions/${rv.id}/artifacts/${fm}`, `report-v${rv.version_no}.${fm}`).catch((e) => toast.push(errorMessage(e, t), 'danger'))}>{t('reports.download', { fmt: fm.toUpperCase() })}</Button>)}
                         </div>
                         <p className="mb-2 text-xs text-muted">{t('reports.ledgerHead')}: #{rv.ledger_head_seq ?? '—'} <Mono>{(rv.ledger_head_hash ?? '').slice(0, 16)}</Mono> · {t('reports.contentHash')}: <Mono>{rv.content_sha256.slice(0, 16)}</Mono> · {rv.artifacts.map((a) => `${a.format} ${fmtBytes(a.bytes)}`).join(', ')}</p>
-                        <details open><summary className="cursor-pointer text-sm font-medium">{t('reports.content')}</summary><pre className="mt-2 max-h-96 overflow-auto rounded bg-surface2 p-2 text-xs whitespace-pre-wrap">{JSON.stringify(rv.content ?? {}, null, 2)}</pre></details>
+                        <RawContent content={rv.content} label={t('reports.content')} />
                       </Card>
+                      <DecisionTimelineSection key={rv.id} content={rv.content} confidentiality={r.confidentiality} />
+                      </>
                     )}
                   </QueryState>
                 </Section>

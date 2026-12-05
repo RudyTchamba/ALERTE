@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..core.auth import Principal
 from ..core.db import utcnow
-from ..core.errors import Conflict, Forbidden, NotFound
+from ..core.errors import Conflict, Forbidden, NotFound, Unprocessable
 from ..core.security import generate_token, hash_token
 from .models import AccessToken, Country, Institution, Workspace
 from .schemas import CountryCreate, CountryUpdate, InstitutionCreate, InstitutionUpdate, TokenCreate
@@ -84,13 +84,29 @@ def get_workspace(session: Session, workspace_id: str) -> Workspace:
     return ws
 
 
-def create_token(session: Session, p: Principal, data: TokenCreate) -> tuple[str, AccessToken]:
+def create_token(session: Session, p: Principal, data: TokenCreate, exercise_guard: Any = None) -> tuple[str, AccessToken]:
+    """Un jeton ne peut jamais en créer un plus puissant que lui : pas de propriétaire sauf par un propriétaire ; un jeton
+    LIÉ à un exercice ne crée que des jetons liés au MÊME exercice (jamais un jeton d'espace) ; un exercice nommé doit
+    appartenir à l'espace (garde de la simulation, imposée par la route HTTP : fail-closed si elle manque)."""
     if data.role == "owner" and p.role != "owner":
         raise Forbidden("only an owner can create an owner token")
+    exercise_id = data.exercise_id
+    if p.exercise_id:
+        if exercise_id is not None and exercise_id != p.exercise_id:
+            raise Forbidden("token bound to another exercise", code="workspace.forbidden")
+        exercise_id = p.exercise_id
+    if data.seat_id and not exercise_id:
+        raise Unprocessable("a seat token must be bound to an exercise", code="token.seat_requires_exercise")
+    if exercise_id and exercise_guard is not None:  # appelants internes (CLI, invitation de siège) : exercice déjà validé
+        exercise_guard(session, p, exercise_id)  # NotFound hors espace
     plain, h = generate_token(data.role[:3])
     expires = utcnow() + dt.timedelta(hours=data.expires_in_hours) if data.expires_in_hours else None
+    parent = session.get(AccessToken, p.token_id) if p.token_id else None
+    if parent is not None and parent.expires_at is not None:  # un jeton ne survit jamais à celui qui l'a créé
+        pexp = parent.expires_at if parent.expires_at.tzinfo else parent.expires_at.replace(tzinfo=dt.UTC)
+        expires = pexp if expires is None else min(expires, pexp)
     row = AccessToken(workspace_id=p.workspace_id, role=data.role, label=data.label, token_hash=h,
-                      exercise_id=data.exercise_id, seat_id=data.seat_id, expires_at=expires)
+                      exercise_id=exercise_id, seat_id=data.seat_id, expires_at=expires)
     session.add(row)
     session.flush()
     return plain, row
@@ -101,12 +117,33 @@ def list_tokens(session: Session, workspace_id: str) -> list[AccessToken]:
                                 .order_by(AccessToken.created_at.desc())))
 
 
+def token_is_live(session: Session, token_id: str) -> bool:
+    """Le jeton d'accès à l'origine du flux est-il encore valide (non révoqué, non expiré) ? Contrôlé à CHAQUE lecture :
+    révoquer un jeton ferme ses flux ouverts. `-` = flux sans jeton d'origine (aucun contrôle possible)."""
+    if token_id == "-":
+        return True
+    row = session.get(AccessToken, token_id)
+    if row is None:  # les jetons ne sont jamais supprimés : id inconnu = principal construit hors API (tests, outils internes)
+        return True
+    if row.revoked_at is not None:
+        return False
+    if row.expires_at is not None:
+        exp = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=dt.UTC)
+        if exp <= utcnow():
+            return False
+    return True
+
+
 def revoke_token(session: Session, p: Principal, token_id: str) -> None:
     row = session.scalar(select(AccessToken).where(AccessToken.id == token_id, AccessToken.workspace_id == p.workspace_id))
     if row is None:
         raise NotFound("token not found")
     if row.id == p.token_id:
         raise Conflict("cannot revoke the token used for this request", code="token.self_revoke")
+    if row.role == "owner" and p.role != "owner":
+        raise Forbidden("only an owner can revoke an owner token", code="workspace.forbidden")
+    if p.exercise_id and row.exercise_id != p.exercise_id:
+        raise Forbidden("token bound to another exercise", code="workspace.forbidden")
     row.revoked_at = utcnow()
 
 

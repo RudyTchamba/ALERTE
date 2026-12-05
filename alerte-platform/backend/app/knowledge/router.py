@@ -19,9 +19,10 @@ from starlette.concurrency import run_in_threadpool
 from ..contracts import SearchFilters
 from ..core.auth import Principal, require_role
 from ..core.context import AppContext, get_ctx, get_session
-from ..core.db import utcnow
+from ..core.db import session_scope, utcnow
 from ..core.errors import AppError, Conflict, NotFound
 from ..core.jobs import JobStatus
+from ..workspaces import service as ws_service
 from . import archive, kbops
 from . import archive_format as af
 from .kbops import get_document, get_kb
@@ -586,26 +587,30 @@ def confirm_import(import_id: str, body: ImportConfirm | None = None, p: Princip
 
 
 # --------------------------------------------------------------------------- jobs (JSON + SSE)
-def _job_of(ctx: AppContext, ws: str, job_id: str) -> dict:
+def _job_of(ctx: AppContext, p: Principal, job_id: str) -> dict:
     j = ctx.jobs.get(job_id)
-    if j is None or j["workspace_id"] != ws:
+    if j is None or j["workspace_id"] != p.workspace_id:
         raise NotFound("job not found", code="job.not_found")
+    if p.exercise_id:  # jeton lié : les tâches d'un AUTRE exercice lui sont invisibles (tâches d'espace : KB, sans exercice, visibles)
+        owner_ex = ctx.jobs.payload_of(job_id).get("exercise_id")
+        if owner_ex is not None and owner_ex != p.exercise_id:
+            raise NotFound("job not found", code="job.not_found")
     return j
 
 
 @router.get("/jobs/{job_id}", tags=["jobs"])
 def get_job(job_id: str, p: Principal = Depends(Read), ctx: AppContext = Depends(get_ctx)) -> dict:
-    return _job_of(ctx, p.workspace_id, job_id)
+    return _job_of(ctx, p, job_id)
 
 
 def sse_events(ctx: AppContext, ws: str, job_id: str, after: int, *, poll_s: float = 0.3, heartbeat_s: float = 15.0,
-               max_s: float = 3600.0):  # noqa: ANN201
+               max_s: float = 3600.0, alive: Any = None):  # noqa: ANN201
     """`id` = compteur monotone : progression en millièmes (0..1000), 1001 pour l'événement final."""
     last_id, started, last_beat = after, time.monotonic(), time.monotonic()
     yield "retry: 3000\n\n"
     while time.monotonic() - started < max_s:
         j = ctx.jobs.get(job_id)
-        if j is None or j["workspace_id"] != ws:
+        if j is None or j["workspace_id"] != ws or (alive is not None and not alive()):  # jeton révoqué : le flux se ferme
             yield 'event: failed\ndata: {"error": "job not found"}\n\n'
             return
         counter = int(round(j["progress"] * 1000))
@@ -629,11 +634,15 @@ def sse_events(ctx: AppContext, ws: str, job_id: str, after: int, *, poll_s: flo
 @router.get("/jobs/{job_id}/stream", tags=["jobs"])
 def stream_job(job_id: str, after: int = Query(0, ge=0), last_event_id: str | None = Header(default=None),
                p: Principal = Depends(Read), ctx: AppContext = Depends(get_ctx)) -> StreamingResponse:
-    _job_of(ctx, p.workspace_id, job_id)
+    _job_of(ctx, p, job_id)
     start = after
     if last_event_id and last_event_id.isdigit():
         start = max(start, int(last_event_id))
-    return StreamingResponse(sse_events(ctx, p.workspace_id, job_id, start), media_type="text/event-stream",
+    def alive() -> bool:
+        with session_scope(ctx.session_factory) as s:
+            return ws_service.token_is_live(s, p.token_id)
+
+    return StreamingResponse(sse_events(ctx, p.workspace_id, job_id, start, alive=alive), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

@@ -317,18 +317,22 @@ def decisions_view(session: Session, p: Principal, ex_id: str, seat: str | None,
     q = select(Decision).where(Decision.exercise_id == ex.id).order_by(Decision.ledger_seq)
     if inject_ref:
         q = q.where(Decision.inject_ref == inject_ref)
+    from ..audit import public_view
+    from ..audit.router import allowed_visibilities
+    public = public_view.is_public_only(allowed_visibilities(p))  # observateur / joueur non lié : liste blanche
     out = []
     for d in session.scalars(q):
         if seat and codes.get(d.seat_id) != seat:
             continue
         cites = session.scalars(select(DecisionCitation).where(DecisionCitation.decision_id == d.id))
-        out.append({"decision_id": d.id, "seat_code": codes.get(d.seat_id), "inject_ref": d.inject_ref,
+        row = ({"decision_id": d.id, "seat_code": codes.get(d.seat_id), "inject_ref": d.inject_ref,
                     "round": d.round, "action": d.action, "action_code": d.action_code, "outcome": d.outcome,
                     "confidence": d.confidence, "options_considered": d.options_considered,
                     "gap_flags": d.gap_flags, "rationale": d.rationale, "evidence_tag": d.evidence_tag,
                     "author": d.author, "status": d.status, "seq": d.ledger_seq,
                     "legal_basis": [{"chunk_id": c.chunk_id, "article": c.article, "quote": c.quote,
                                      "check": c.check_status, "reason": c.check_reason} for c in cites]})
+        out.append(public_view.project_decision(row) if public else row)
     return out
 
 

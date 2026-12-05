@@ -81,11 +81,11 @@ def test_model_profile_test_endpoint(client, env, monkeypatch):  # noqa: ANN001
     s = client.post(f"{API}/model-profiles", json={"name": "s", "provider": "scripted"}, headers=h).json()
     t = client.post(f"{API}/model-profiles/{s['id']}/test", headers=h).json()
     assert t["ok"] is True and t["ai_involved"] is False and "NO AI" in t["label"]
-    monkeypatch.delenv("NOT_SET_VAR", raising=False)
-    o = client.post(f"{API}/model-profiles", json={"name": "o", "provider": "openai_compat", "endpoint_ref": "NOT_SET_VAR",
+    monkeypatch.delenv("ALERTE_LLM_NOTSET_BASE_URL", raising=False)
+    o = client.post(f"{API}/model-profiles", json={"name": "o", "provider": "openai_compat", "endpoint_ref": "ALERTE_LLM_NOTSET_BASE_URL",
                                                   "model": "m"}, headers=h).json()
     t = client.post(f"{API}/model-profiles/{o['id']}/test", headers=h).json()
-    assert t["ok"] is False and "NOT_SET_VAR" in t["error"]
+    assert t["ok"] is False and "ALERTE_LLM_NOTSET_BASE_URL" in t["error"]
 
 
 def test_agent_crud_validation_archive(client, env):  # noqa: ANN001
@@ -163,14 +163,14 @@ def test_roles_enforced(client, env):  # noqa: ANN001
 
 def test_prompt_preview_and_snapshot_have_no_secrets(client, env, app, monkeypatch):  # noqa: ANN001
     h = env["h"]
-    monkeypatch.setenv("SECRET_ENDPOINT", "http://secret-host.internal:1234")
-    p = client.post(f"{API}/model-profiles", json={"name": "p", "provider": "openai_compat", "endpoint_ref": "SECRET_ENDPOINT",
+    monkeypatch.setenv("ALERTE_LLM_SECRET_BASE_URL", "http://secret-host.internal:1234")
+    p = client.post(f"{API}/model-profiles", json={"name": "p", "provider": "openai_compat", "endpoint_ref": "ALERTE_LLM_SECRET_BASE_URL",
                                                   "model": "m"}, headers=h).json()
     a = mk_agent(client, env, model_profile_id=p["id"], instructions="Speak French")
     client.put(f"{API}/agents/{a['id']}/kb-grants", json={"kb_ids": ["KB1"]}, headers=h)
     pv = client.get(f"{API}/agents/{a['id']}/prompt-preview", headers=h).json()
     assert "## 1. Role" in pv["system_prompt"] and "Speak French" in pv["system_prompt"]
-    assert "secret-host" not in pv["system_prompt"] and "SECRET_ENDPOINT" not in pv["system_prompt"]
+    assert "secret-host" not in pv["system_prompt"] and "ALERTE_LLM_SECRET_BASE_URL" not in pv["system_prompt"]
     assert pv["approx_tokens"] < 4000 and pv["granted_kb_ids"] == ["KB1"]
     svc = app.state.ctx.services["agents"]
     from app.core.db import session_scope
