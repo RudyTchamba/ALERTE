@@ -5,6 +5,7 @@ PDF : générés localement (weasyprint) ; aucun nom de fichier n'a de sens pour
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 
@@ -16,6 +17,7 @@ from app.core.config import get_settings
 from tests.knowledge.conftest import LAW_FR, make_pdf
 
 
+@functools.cache  # même étiquette = mêmes OCTETS : le PDF généré contient l'heure de création à la seconde
 def pdf_of(tag: str) -> bytes:
     return make_pdf([f"<h1>{tag}</h1><p>Article 1 - Texte propre à {tag}. " + f"Contenu distinct {tag}. " * 25 + "</p>",
                      f"<p>Article 2 - Suite de {tag}. " + f"Obligation {tag}. " * 25 + "</p>"])

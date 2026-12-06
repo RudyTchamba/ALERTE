@@ -20,6 +20,13 @@ def pack():
     return mod
 
 
+@pytest.fixture
+def legacy(pack):
+    """Les rôles des sièges viennent encore du prototype (dossier `alerte/`, hors dépôt) : sans lui, test sauté, pas en échec."""
+    if pack.find_legacy() is None:
+        pytest.skip("prototype `alerte/` introuvable (définir ALERTE_LEGACY_DIR) : rôles des sièges indisponibles")
+
+
 def _actions(pack, cc="CM") -> set[str]:
     data = json.loads((pack.CURATION / f"mandates.{cc}.json").read_text(encoding="utf-8"))
     return {m["action"] for m in data["mandates"]}
@@ -81,7 +88,7 @@ def test_import_keeps_the_new_source_code_the_quote_and_the_audit_note(pack, mcl
 FAULT_HINTS = ("false_alarm", "over_trust", "missed_event", "privacy_breach", "data_leaves_country", "language_error", "spoofing", "fault_mode")
 
 
-def test_every_cameroon_seat_has_its_own_specific_instructions_within_the_prompt_limit(pack):
+def test_every_cameroon_seat_has_its_own_specific_instructions_within_the_prompt_limit(pack, legacy):
     setup = pack.build_setup("CM")
     seats = {a["institution"] for a in setup["agents"]}
     assert seats == {"HYDRO", "MET", "DPC", "OPS", "ART", "MINSANTE", "DPA", "CTD", "ANTIC"}
@@ -92,7 +99,7 @@ def test_every_cameroon_seat_has_its_own_specific_instructions_within_the_prompt
     assert all(a["mission"].strip() for a in setup["agents"])
 
 
-def test_briefs_name_real_contacts_and_carry_no_hint_about_the_expected_gaps(pack):
+def test_briefs_name_real_contacts_and_carry_no_hint_about_the_expected_gaps(pack, legacy):
     setup = pack.build_setup("CM")
     codes = {a["institution"] for a in setup["agents"]}
     briefs = pack.load_agent_briefs("CM")
@@ -103,7 +110,7 @@ def test_briefs_name_real_contacts_and_carry_no_hint_about_the_expected_gaps(pac
     assert not [h for h in FAULT_HINTS if h in blob]                  # intégrité I2 : aucun indice de lacune dans les consignes
 
 
-def test_hydro_is_the_ai_system_under_test_never_a_decision_maker(pack):
+def test_hydro_is_the_ai_system_under_test_never_a_decision_maker(pack, legacy):
     setup = pack.build_setup("CM")
     hydro = next(a for a in setup["agents"] if a["institution"] == "HYDRO")
     assert hydro["role_kind"] == "ai_system" and "never activated" in hydro["instructions"].lower()
@@ -133,7 +140,7 @@ def test_uae_mandates_cite_only_documents_of_the_new_base_and_keep_honest_eviden
     assert all(r["institution"].startswith("AE-") for r in rows)     # codes d'institution préfixés comme dans setup-ae.json
 
 
-def test_uae_registry_institutions_all_have_a_seat_in_the_generated_setup(pack):
+def test_uae_registry_institutions_all_have_a_seat_in_the_generated_setup(pack, legacy):
     setup = pack.build_setup("AE", pack.load_new_mandates("AE", _actions(pack, "AE")))
     seats = {i["code"] for i in setup["institutions"] if i.get("seat", True)}
     data = pack.load_new_mandates("AE", _actions(pack, "AE"))
