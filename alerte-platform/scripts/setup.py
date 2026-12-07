@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Installation reproductible (stdlib, Linux / Windows / macOS) : venv backend + dépendances + frontend.
 
-Usage : python scripts/setup.py [--python python3.12] [--skip-frontend] [--dev]
-* Backend : crée `backend/.venv` et installe `requirements-dev.txt` avec `python -m pip` (jamais de pip global, jamais sudo).
+Usage : python scripts/setup.py [--python python3.12] [--skip-frontend] [--prod]
+* Backend : crée `backend/.venv` et installe `requirements-dev.txt` (ou `requirements.txt` avec `--prod`) avec `python -m pip` (jamais de pip global, jamais sudo).
 * Frontend : `npm ci` avec le Node actif (nvm : `nvm use` lit .nvmrc) ; jamais sudo.
 """
 from __future__ import annotations

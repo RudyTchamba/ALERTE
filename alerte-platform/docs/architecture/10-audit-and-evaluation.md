@@ -83,7 +83,7 @@ Implementation note: Ed25519-signed anchors exist in the code (`backend/app/audi
 | Cassette re-execution | See doc 08 §8.14; compares the `replay_digest` (reproducibility test); the digest is exposed by `GET /exercises/{id}/replay-digest` |
 | **Decision trace** (Audit page → a decision) | Path: *context provided* (box, board) → *queries and chunks (scores)* → *raw model output* → *Pydantic validation* → *citations: pass/fail with reason* → *possible retry* → *recorded decision* → *linked gaps*; link to each chunk (page/article/excerpt). No private chain of thought |
 | Error journal | Fallback, retries, budget, failures (robustness demonstration) |
-| Export | Ledger as JSONL (with fingerprints, `GET /exercises/{id}/ledger/export`) for verification **outside** ALERTE. An independent script `scripts/verify_ledger.py` was planned but does not exist (planned, not implemented); the only related script in the repository is `backend/scripts/ledger_tamper_demo.py`, which demonstrates that tampering is detected (GUIDE section 15.7) |
+| Export | Ledger as JSONL (with fingerprints, `GET /exercises/{id}/ledger/export`) for verification **outside** ALERTE. An independent script `scripts/verify_ledger.py` was planned but does not exist (planned, not implemented); the only related script in the repository is `backend/scripts/ledger_tamper_demo.py`, which demonstrates that tampering is detected ([testing guide, section 13.4](../ALERTE_TESTING_GUIDE.md)) |
 
 ## 10.5 Evaluation: metrics T1–T6 (Spec L883-894) and protocols
 
@@ -92,13 +92,13 @@ Implementation note: Ed25519-signed anchors exist in the code (`backend/app/audi
 | **T1 Retrieval** | Set of ≥ 40 questions with a known answer; the right document **and** the right article in the top 5 | ≥ 80 % (32/40) | `eval_question` (knowledge base); suggested split 20/10/10 (national / UAE / global) | `t1_retrieval` in `backend/app/evaluation/metrics.py`; also computes MRR, nDCG, recall@10 | P1 |
 | **T2 Citations** | `pass` / total of the `CITATION_CHECK`s of the exercise | ≥ 95 % | ledger | automatic | P0 |
 | **T3 Expected gaps** | Share of the scenario's `eval_fixture`s found by the detector (by `fingerprint`) | ≥ 80 % | **hidden** (sealed) fixtures | `t3_expected_gaps` / `_t3` in `evaluation` — the only module that reads the fixtures | P1 |
-| **T4 Not invented** | Share of gaps `confirmed` or `partially_real` after human review (`reality_label`) | ≥ 85 % | `gap_review` | computed from the reviews (no extra work) | P1 |
+| **T4 Not invented** | Share of reviewed gaps whose `reality_label` is `real` or `partially_real` (with two or more reviewers, only when all agree) | ≥ 85 % | `gap_review` | computed from the reviews (no extra work) | P1 |
 | **T5 Stability** | 3 cloned exercises (same snapshot, real model); share of `fingerprint`s found in ≥ 2/3 | ≥ 80 % | 3 exercises (`parent_exercise_id`) | `t5_stability` | P1 |
 | **T6 Time and calls** | Wall-clock duration (first INJECT → last event) and number of `LLM_CALL` events | < 20 min and < 200 calls | ledger | automatic | P0 |
 | Independent verification | IFRC gaps (CM-12) touching the scenario, found by ALERTE | no threshold | external list | `benchmark_match` (benchmark sets) | P2 |
 | Simple measures | Understanding of the report by a non-specialist; IFRC "most" coverage | non-blocking | review | outside code | — |
 
-Rules: a metric that cannot be computed → `status=not_computed` + reason; never 0 (I6); each measurement is attached to an exercise and a knowledge-base version (reproducible). In the implementation, the metrics are pure functions in `backend/app/evaluation/metrics.py`, orchestrated by `backend/app/evaluation/service.py` (the separate `evaluation.t1`, `evaluation.t3`, `evaluation.t5` and `evaluation.benchmark` modules of the design do not exist as such). Measured status of T1–T6 on real exercises: see GUIDE sections 15.9 and 19 (T6 not met: 234 calls).
+Rules: a metric that cannot be computed → `status=not_computed` + reason; never 0 (I6); each measurement is attached to an exercise and a knowledge-base version (reproducible). In the implementation, the metrics are pure functions in `backend/app/evaluation/metrics.py`, orchestrated by `backend/app/evaluation/service.py` (the separate `evaluation.t1`, `evaluation.t3`, `evaluation.t5` and `evaluation.benchmark` modules of the design do not exist as such). Measured status of T1–T6 on real exercises: see [testing guide](../ALERTE_TESTING_GUIDE.md) sections 14.4 and 17.5 (T6 not met: 234 calls).
 
 Complementary RAG measures: `recall@5/10`, `MRR`, `nDCG@10`, **citation precision** (deterministic), *groundedness* and *completeness* by LLM judge (P1, human agreement measured on 50 answers), **leak between knowledge bases = 0** (blocking test).
 

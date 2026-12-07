@@ -15,7 +15,7 @@ Python 3.12 is the version used everywhere; 3.11 is the declared minimum (`requi
 | Python | 3.12 (3.11 minimum) with `venv` and `pip` | Yes | Runs the backend. |
 | SQLite with FTS5 | Any official Python build | Yes | The knowledge module refuses to start without FTS5. |
 | Git | Any | Yes | Gets the code. |
-| Node.js and npm | Node 22 (22.12 or later) | To build or develop the interface | `scripts/setup.py` runs `npm ci` when `npm` is found. Install it as described in the [frontend README, section 2](../frontend/README.md#2-prerequisites) before running `setup.py`, or pass `--skip-frontend`. |
+| Node.js and npm | Node 22 (22.12 or later; `scripts/doctor.py` also accepts 20.19+, but `frontend/package.json` requires `>=22` and CI uses 22) | To build or develop the interface | `scripts/setup.py` runs `npm ci` when `npm` is found. Install it as described in the [frontend README, section 2](../frontend/README.md#2-prerequisites) before running `setup.py`, or pass `--skip-frontend`. |
 | Tesseract 5 with `ara`, `fra`, `eng` | System package | Optional | OCR of scanned PDFs. Without it, text PDFs are still ingested and scanned pages are flagged "to review". |
 | Pango (`libpango-1.0-0`, `libpangoft2-1.0-0`) | System package | Optional | Full layout of PDF reports (WeasyPrint). Without it a pure-Python fallback renders PDFs with less layout. |
 | Docker with the NVIDIA container toolkit | Any recent | Only for model servers in Docker (section 5.3) | Not needed to run the backend. |
@@ -121,7 +121,7 @@ python scripts\setup.py                        # Windows (PowerShell)
 | `--skip-frontend` | Skip `npm ci`. |
 | `--prod` | Install `requirements.txt` instead of `requirements-dev.txt` (no pytest, no ruff). |
 
-The docstring at the top of `setup.py` mentions a `--dev` option. It does not exist and the argument parser rejects it. Development dependencies are the default; `--prod` removes them.
+`setup.py` has no `--dev` option: development dependencies are the default and `--prod` removes them.
 
 What it does, in order:
 
@@ -182,7 +182,7 @@ The installation does not provide knowledge bases (the source PDFs are not in th
 ### 4.1 How `.env` is read
 
 - The file is `backend/.env`, created by `setup.py` from `.env.example`. Never commit it: Git ignores `.env` and `.env.*`.
-- The backend and the command line (`python -m app.cli`) read `.env` and `ALERTE_DATA_DIR` (default `./data`) from the current working directory. Always run them from `alerte-platform/backend/`. Started from `alerte-platform/`, they read no `.env` and open another database (`alerte-platform/data` instead of `backend/data`; both folders can exist). `scripts/dev.py` changes into `backend/` itself.
+- The backend and the command line (`python -m app.cli`) always read `backend/.env`: its path is resolved from the location of the code (`default_env_file()` in `app/core/config.py`), not from the folder you are in. Setting `ALERTE_ENV_FILE` points them to another file. Paths **inside** the file are still relative to the current working directory: `ALERTE_DATA_DIR` defaults to `./data`, so started from `alerte-platform/` the backend would open `alerte-platform/data` instead of `backend/data` (both folders can exist) while still reading `backend/.env`. Run them from `alerte-platform/backend/` and put an absolute path in `ALERTE_DATA_DIR`. `scripts/dev.py` changes into `backend/` itself. (Verification level: code read and `tests/test_env_file_path.py`; not re-run for this edit.)
 - A variable already set in the shell takes precedence over the file.
 - The file is read once at start-up: restart the backend after any edit. The exception is the names that a model profile points to (for example `ALERTE_LLM_AWS_BASE_URL`), which are looked up again when the file changes.
 - Unknown keys are ignored.
@@ -247,6 +247,8 @@ All are read by `app/core/config.py` and prefixed `ALERTE_`. Defaults are the va
 | `ALERTE_CORS_ORIGINS` | `http://localhost:5173` | Allowed browser origins, comma separated. Matters only when the browser origin differs from the backend's (not when the backend serves the built interface). | No |
 | `ALERTE_BOOTSTRAP_ENABLED` | `false` | Allows creating a workspace without an owner token even when one already exists. The first workspace is always allowed. | No |
 | `ALERTE_SIGNING_KEY_PATH` | none; `<data dir>/keys/ledger-ed25519.pem` is created if absent | Ed25519 key (PEM) that signs the ledger anchors. Secret. | No |
+| `ALERTE_EVAL_OPERATOR_KEY_SHA256` | none | SHA-256 fingerprint (64 hex characters) of the evaluation operator key. Without it nobody can seal T3 fixtures or read T3 details (fails closed). The operator is an `owner` token sending the header `X-Alerte-Eval-Operator: <key>`; the interface never sends it, so this is API only. Generate without leaving the key in the shell history: `read -rs K; printf '%s' "$K" \| sha256sum; unset K` (macOS: `shasum -a 256`). See the [testing guide, section 14.4](../docs/ALERTE_TESTING_GUIDE.md). | Only to use T3 |
+| `ALERTE_LLM_ENDPOINT_REFS` | none | Extra names a model profile may use as `endpoint_ref` (comma separated). Allowed without it: `ALERTE_LLM_BASE_URL` and any `ALERTE_LLM_<NAME>_BASE_URL`. The value of a name is a URL; a profile stores the name, never a URL. Read from the environment or from `.env`. | No |
 
 ### 4.3 Variables read only from the process environment
 
@@ -269,13 +271,13 @@ Changing any of the first three changes the embedder fingerprint: existing vecto
 
 | Name | Read by | Role |
 |---|---|---|
-| `ALERTE_LLM_LOCAL_BASE_URL`, `_MODEL`, `_API_KEY`; `ALERTE_LLM_AWS_BASE_URL`, `_MODEL`, `_API_KEY` | `scripts/llm_target.py`, model profiles | Presets written by `llm_target.py` (section 5.4). Do not write them by hand. A model profile may point to any `ALERTE_*` name for its address and key. |
-| `ALERTE_ENV_FILE` | `scripts/llm_target.py` | File read and written by that script (default `backend/.env`). |
+| `ALERTE_LLM_LOCAL_BASE_URL`, `_MODEL`, `_API_KEY`; `ALERTE_LLM_AWS_BASE_URL`, `_MODEL`, `_API_KEY` | `scripts/llm_target.py`, model profiles | Presets written by `llm_target.py` (section 5.4). Do not write them by hand. A model profile may use as address only `ALERTE_LLM_BASE_URL`, an `ALERTE_LLM_<NAME>_BASE_URL` or a name listed in `ALERTE_LLM_ENDPOINT_REFS` (section 4.2); a key name must be `ALERTE_LLM_*API_KEY` and pair with the address (testing guide, section 7.5). |
+| `ALERTE_ENV_FILE` | backend (`app/core/config.py`), `scripts/llm_target.py` | Alternative `.env` file for the backend and its model-name lookups; `llm_target.py` also writes it (default `backend/.env`). `scripts/doctor.py` ignores it and always reads `backend/.env`. |
 | `ALERTE_TOKEN` | `backend/scripts/ledger_tamper_demo.py` | API token for that script. Pass it by environment, never as an argument. |
 | `ALERTE_LEGACY_DIR` | legacy scripts under `backend/scripts` | Folder of the old prototype. Not used by the rebuilt application. |
 | `NVM_DIR` | `scripts/doctor.py` | Where to find Node versions installed with nvm (default `~/.nvm`). |
 | `PYTHONUTF8` | set to `1` by `scripts/dev.py` | None to do. |
-| `ALERTE_API_URL`, `VITE_API_BASE` | frontend | Read by the Vite dev server and build, not by the backend. See the [frontend README, section 4](../frontend/README.md#4-configure-the-frontend) and section 6.2 below. |
+| `ALERTE_API_URL`, `VITE_API_BASE` | frontend | Read by the Vite dev server and build, not by the backend. See the [frontend README, section 4](../frontend/README.md#4-configure-the-frontend) and section 6.1 below (trap of `dev.py --port`). |
 
 ### 4.5 Minimal `.env`
 
@@ -505,7 +507,7 @@ cd alerte-platform\backend
 .\.venv\Scripts\python -m uvicorn app.main:app_factory --factory --host 127.0.0.1 --port 8000
 ```
 
-The working directory matters (section 4.1): the server reads `.env` and `ALERTE_DATA_DIR` from the folder where it starts. Started from `alerte-platform/`, it ignores `backend/.env` and uses `alerte-platform/data`.
+The working directory matters (section 4.1): `backend/.env` is always read, but a relative `ALERTE_DATA_DIR` (the default `./data`) is resolved from the folder where the server starts. Started from `alerte-platform/`, it uses `alerte-platform/data`, another database. Use an absolute `ALERTE_DATA_DIR`.
 
 To serve the interface and the API from this one process, build the interface first (frontend README, section 7). The backend serves `frontend/dist` at `/` only if the folder exists when the process starts: restart after every new build. `--host 0.0.0.0` exposes the port to the network without TLS; prefer `127.0.0.1` behind an SSH tunnel or a TLS proxy.
 
@@ -569,12 +571,15 @@ Expected: `0 blocking issue(s).` and exit status 0 (`echo $?`).
 |---|---|
 | Port already in use at start | Another process holds the port. Find it (section 8) or start on another port; with `dev.py` also set `ALERTE_API_URL` (section 6.1). |
 | An `.env` change has no effect | `.env` is read once at start-up: restart the backend. |
-| Empty data or a different database than expected | The server or the CLI was started from the wrong folder (section 4.1). Start from `alerte-platform/backend/`. |
+| Empty data or a different database than expected | A relative `ALERTE_DATA_DIR` (the default `./data`) was resolved from another folder (section 4.1). Put an absolute path in `backend/.env` and start from `alerte-platform/backend/`. |
+| The log line `Could not get FontBBox from font descriptor` while reading PDFs | Harmless noise of the PDF library (`pdfminer`); the text is extracted anyway. |
 | `doctor.py` warns that Tesseract languages are missing | Install the `fra`, `ara`, `eng` packs or set an absolute `ALERTE_TESSDATA_DIR`. Without OCR, scanned pages are flagged "to review". |
 | `doctor.py` warns that WeasyPrint is unavailable | Pango is missing (section 2). PDF reports use the fallback renderer. |
 | Model server check shows HTTP 401 or 403 | Missing or wrong API key: set `ALERTE_LLM_API_KEY` or `ALERTE_EMBED_API_KEY`. |
 | Blank page after a frontend build | See the [frontend README, section 7](../frontend/README.md#7-build-for-production). |
 | `localhost refused to connect` through an SSH tunnel to the instance | The tunnel dropped; reopen it (testing guide, section 16). |
+
+**Next step.** The backend answers: continue with the [testing guide](../docs/ALERTE_TESTING_GUIDE.md) (workspace and tokens, knowledge bases, agents, scenario, exercise). Before launching an exercise, follow its [checklist, section 10.8](../docs/ALERTE_TESTING_GUIDE.md#108-checklist-before-launching-consolidated-order).
 
 ## 8. Stop the backend
 

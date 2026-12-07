@@ -125,7 +125,7 @@ After the first start the data folder contains `db/`, `blobs/`, `vector/`, `anch
 
 ### 1.5 Which data folder? (the trap)
 
-The server and the command line each read `ALERTE_DATA_DIR` (default `./data`) and `backend/.env` from the **current folder** of the process. The folders `alerte-platform/backend/data` and `alerte-platform/data` can both exist: running a command from `alerte-platform/` instead of `alerte-platform/backend/` opens, and creates if missing, another database. A shell variable overrides `.env`.
+The server and the command line always read `backend/.env` (its path is resolved from the code, not from the current folder), but the data folder `ALERTE_DATA_DIR` defaults to `./data`, **relative to the current folder** of the process. The folders `alerte-platform/backend/data` and `alerte-platform/data` can both exist: running a command from `alerte-platform/` instead of `alerte-platform/backend/` opens, and creates if missing, another database, unless `backend/.env` holds an absolute `ALERTE_DATA_DIR`. A shell variable overrides `.env`. Safest practice: an absolute `ALERTE_DATA_DIR` in `backend/.env` and always run from `alerte-platform/backend/`.
 
 Check, in the shell you use for commands and in the shell that started the server:
 
@@ -154,12 +154,18 @@ A workspace is an isolated working space. It holds countries, institutions, know
 | Role | What it may do |
 |---|---|
 | `owner` | Everything in the workspace, including token management. Created with the workspace. |
-| `facilitator` | Create and edit countries, institutions, mandates, actions, knowledge bases, documents, agents, model profiles and access grants. Create exercises. |
-| `auditor` | Read access to knowledge bases, agents and mandates. |
-| `observer` | Read access to countries, institutions and mandates. No access to knowledge bases or agents (HTTP 403). |
-| `player` | Bound to one seat of one exercise (Section 10). No access to knowledge bases. |
+| `facilitator` | Create and edit countries, institutions, mandates, actions, knowledge bases, documents, agents, model profiles and access grants. Create exercises and drive them through the API. |
+| `auditor` | Read access to knowledge bases, agents, mandates, the ledger and reports. |
+| `observer` | Read-only view of ONE exercise (public projection: no scenarios, no mandates, no free text). **Must be bound to an exercise** (field **Exercise** of the token). No access to knowledge bases or agents (HTTP 403). |
+| `player` | Bound to one seat of one exercise (Section 10); created by the seat invitation; the interface and the command line do not create it by hand (the API does, with an exercise and a seat). No access to knowledge bases. |
 
 Write routes of countries, institutions, mandates, actions, knowledge bases and agents require `facilitator`; `owner` is always accepted. The owner token starts with `own_`; other tokens start with the first three letters of their role.
+
+Rules you will meet (verification level: code read, `app/workspaces/service.py` and `app/core/auth.py`; not run for this edit):
+
+* An `observer` or `player` token that is not bound to an exercise is refused (`token.exercise_required`). A staff token (`facilitator`, `auditor`) may optionally be bound to one exercise: it then works only on that exercise and cannot create exercises.
+* A token created by another token depends on it: **revoking a parent also invalidates every token it created** (seat links, observer links, QR codes). Tokens created before migration 0005 have an unknown parent and are not affected. Revoke old tokens first, then create the links you will actually use.
+* A facilitator can delegate only `facilitator`, `player` and `observer`; never `auditor` or `owner` (`token.role_exceeds_parent`), but it can revoke any non-owner token. An owner token is always a root; a child token never outlives its parent.
 
 Rules for tokens:
 
@@ -229,12 +235,12 @@ owner token (shown only once): own_...
 
 ### 2.4 Create and revoke tokens
 
-In the interface only the owner manages tokens. The HTTP API is looser: a facilitator can create and revoke non-owner tokens; only the creation of an owner token is restricted to owners.
+In the interface only the owner manages tokens. The HTTP API is looser: a facilitator can create the tokens it is allowed to delegate (`facilitator`, `player`, `observer`; not `auditor`, not `owner`) and revoke any non-owner token.
 
 **Method A: through the web interface**
 
 1. Open **Access tokens** (menu group **System**, route `/settings/tokens`).
-2. In **Create a token**, choose **Role** (`facilitator`, `observer` or `auditor`; the page offers only these three), optionally **Label**, and **Expires in (hours)** (1 to 8760; blank means no expiry).
+2. In **Create a token**, choose **Role** (`facilitator`, `observer` or `auditor`; the page offers only these three). For an `observer` the field **Exercise** is required (the exercise must already exist: create it first, Section 10); for the other roles, leave **Whole workspace** or choose an exercise to restrict the token. Optionally fill **Label**, and **Expires in (hours)** (1 to 8760; blank means no expiry).
 3. Click **Create**. The token appears once under **New facilitator token** (or the role chosen). Copy it.
 4. To revoke, click **Revoke** on the row and confirm. Message: **Token revoked**. A token cannot revoke itself (`token.self_revoke`).
 
@@ -249,7 +255,7 @@ Run from `alerte-platform/backend/`, virtual environment active.
 python -m app.cli workspace new-token --role facilitator --label "Jury facilitator" --expires-in-hours 72
 ```
 
-* Arguments: `--role {owner,facilitator,player,observer,auditor}` (default `owner`), `--label` (default `Emergency token (CLI)`), `--expires-in-hours` (integer, default none), `--workspace` (needed only when several workspaces exist).
+* Arguments: `--role` (default `owner`; `owner`, `facilitator` and `auditor` work; `observer` and `player` are listed by the parser but **refused** with exit code 2, because they must be bound to an exercise: create them through the interface or the API), `--label` (default `Emergency token (CLI)`), `--expires-in-hours` (integer, default none), `--workspace` (needed only when several workspaces exist).
 * Effect: adds a token; existing tokens stay valid. Every call adds one more valid token: run it once, and revoke the tokens you no longer need.
 * Expected output: `new 'facilitator' token for workspace <workspace-id> (label: ...) — shown only once:` followed by the token.
 * Revocation has no command: use Method A, or `DELETE /api/v1/tokens/{token_id}` (HTTP API only). Other routes: `GET /api/v1/tokens`, `POST /api/v1/tokens` (body `role`, `label`, `expires_in_hours`).
@@ -331,12 +337,14 @@ A knowledge base (KB) is the corpus of documents that agents search. Every opera
 
 Source: `knowledge_bases/curation/documents.curation.json` (44 documents).
 
-| Code | Nature | PDFs in the registry | Built on the demonstration instance (28 Nov 2026) |
-|---|---|---|---|
-| `CM` | A country (Cameroon): laws, decrees, plans, reports | 17 | 17 documents, 1 351 passages, vectors equal to passages, version 1 published |
-| `AE` | A country (United Arab Emirates) | 9 | 9 documents, 341 passages, version 1 published |
-| `GL` | Global references (international precedents) | 16 | 16 documents, 2 110 passages, version 1 published |
-| `ITU` | An organization (Recommendation Y.3172 and an AI-readiness report), not a country | 2 | not built |
+| Code | Nature | PDFs in the registry | Languages of the documents (registry) | Built on the demonstration instance (28 Nov 2026) |
+|---|---|---|---|---|
+| `CM` | A country (Cameroon): laws, decrees, plans, reports | 17 | French 13, English 4 | 17 documents, 1 351 passages, vectors equal to passages, version 1 published |
+| `AE` | A country (United Arab Emirates) | 9 | English 9 | 9 documents, 341 passages, version 1 published |
+| `GL` | Global references (international precedents) | 16 | English 15, French 1 | 16 documents, 2 110 passages, version 1 published |
+| `ITU` | An organization (Recommendation Y.3172 and an AI-readiness report), not a country | 2 | English 2 | not built |
+
+**Languages: two different things.** The **language of a document** is set per document: the registry value is applied by `knowledge curate`, otherwise the pipeline detects it from the text; each passage also gets its own language. It does not depend on how the base was created. The **languages of a base** (field `--language` of `kb-create`, step 2 of the wizard) are only a declaration, but they matter in one place: the gap analysis writes its "not found in the corpus" queries in the languages declared by the bases it searches, and when a base declares none it uses the language of the scenario. A base declared `fr` only is therefore searched with French queries only, although CM holds 4 English documents. Declare every language present in the base, as in Section 4.4. Indexing, vectors (BGE-M3 is multilingual) and OCR (`ALERTE_OCR_LANGS`, default `ara+fra+eng`) do not depend on this declaration.
 
 The counts of the last column were measured on the demonstration instance (the CM, GL and AE counts are recorded in `docs/validation/real-run-2026-11-28.md`); the CM figures (17 documents, 1 351 passages) were also observed on the developer machine. Rights recorded in the registry: 41 documents `unknown`, 2 `allowed`, 1 `restricted`. The duration of a build has not been measured: build before any recording.
 
@@ -358,7 +366,7 @@ The counts of the last column were measured on the demonstration instance (the C
 
 1. Open **Knowledge bases**, click **New knowledge base**. A three-step wizard opens: **Name & type**, **Country & domain**, **Review**.
 2. Step 1: **Name** (the base code is derived from the name, upper-cased with other characters replaced by `-`; name the base exactly `CM`, `AE` or `GL` to get that code), **Description** (optional), **Type**: `National` (CM, AE) or `Global practices` (GL; this also gives it the scope `global`). Click **Next**.
-3. Step 2: **Country / jurisdiction** (for example `Cameroun`; recommended for a national base: "without it, the base is linked to no institution"), **Domain** (for example `early_warning`), **Languages** (for example `fr`). Click **Next**.
+3. Step 2: **Country / jurisdiction** (for example `Cameroun`; recommended for a national base: "without it, the base is linked to no institution"), **Domain** (for example `early_warning`), **Languages** (every language present in the documents of the base, Section 4.2: `fr` and `en` for CM, `en` for AE, `en` and `fr` for GL, `en` for ITU). Click **Next**.
 4. Step 3 shows the summary. Click **Create**.
 
 * Effect: creates an empty base. Creating a second base with the same code is refused (`kb.code_taken`).
@@ -371,10 +379,13 @@ The counts of the last column were measured on the demonstration instance (the C
 Run from `alerte-platform/backend/`, virtual environment active.
 
 ```bash
-python -m app.cli knowledge kb-create --code CM --name Cameroun --kind national --scope-kind country --language fr
-python -m app.cli knowledge kb-create --code GL --name GL --kind global_practices --scope-kind global
-python -m app.cli knowledge kb-create --code ITU --name ITU --kind mixed --scope-kind organization
+python -m app.cli knowledge kb-create --code CM --name Cameroun --kind national --scope-kind country --language fr --language en
+python -m app.cli knowledge kb-create --code AE --name AE --kind national --scope-kind country --language en
+python -m app.cli knowledge kb-create --code GL --name GL --kind global_practices --scope-kind global --language en --language fr
+python -m app.cli knowledge kb-create --code ITU --name ITU --kind mixed --scope-kind organization --language en
 ```
+
+`--language` is repeated once per language. Without it the base declares no language. To correct the declaration of an existing base, send `PATCH /api/v1/knowledge-bases/<kb-id>` with `{"languages": ["fr", "en"]}` (the command line has no command for it; whether the interface offers the edit has not been checked).
 
 * Arguments: `--code` and `--name` (required), `--kind {national,global_practices,scenario,prior_reports,mixed}` (default `national`), `--scope-kind {country,global,organization}`, `--domain`, `--language` (repeatable), `--description`, `--workspace`.
 * Effect: creates an empty base and its source folder name. Not repeatable for the same code (refused, exit code 2).
@@ -435,6 +446,93 @@ python -m app.cli knowledge sources-verify --country CM
 * Verify: `sources-list` prints `0 file(s) with no document record`; `sources-verify` prints `OK` and exits 0.
 
 Document metadata can be edited afterwards in the interface: open a document, form **Metadata**, **Save**. **Upload a new version** adds a version (a published version is immutable). **Retire document** is refused if an exercise or a published version references it.
+
+#### What to enter in the import table (Method A)
+
+After you choose the files, the table lists one line per file with the columns **Title**, **Document type**, **Language**, **Jurisdiction**, **Redistribution**. What each column does:
+
+| Column | Initial content | Accepted values | Rule for the documents of the registry |
+|---|---|---|---|
+| **Title** | the file name without `.pdf` | free text, up to 500 characters | the registry title of the table below. If you keep the file name, that is the title shown in lists and citations. **Enter it before importing**: the title is copied into every passage and into the lexical index when the document is processed, and editing it later on the document page does not update them (reprocess the document to do it). |
+| **Document type** | empty | free text (no list is enforced; it is compared exactly, in lower case, by the search filter on document type) | the registry vocabulary: `law`, `decree`, `regulation`, `treaty`, `plan`, `strategy`, `framework`, `guideline`, `standard`, `report`, `statement`, `charter`, `paper`, `press` |
+| **Language** | empty | free text, a code such as `fr` or `en` | the language of the text itself, not of the base: exactly `fr` or `en` per line of the table below. Nothing checks the value (`fra` or `fr-FR` are stored as typed), and a wrong value mislabels the short passages of the document (passages under 120 characters take the document language; longer ones are detected). If left empty, the pipeline detects it. |
+| **Jurisdiction** | empty | free text, up to 100 characters | `CM` for the Cameroon base, `AE` for the United Arab Emirates base (the code of the base, as `knowledge curate` does). Leave it empty for GL and ITU: the registry gives none, and the tab **Quality & coverage** then lists "jurisdiction" as missing metadata for those documents. |
+| **Redistribution** | `unknown` | `unknown`, `allowed`, `restricted`, in lower case (another spelling is refused with `validation.failed`) | the value of the table below. It decides whether the text can be exported in an open publication (Section 4.12): `allowed` yes, `restricted` no, `unknown` no (the rights were not verified). Never put `allowed` without a written proof of the licence. |
+
+Four things the table cannot do, and what to do instead:
+
+* **The document code.** The import form has no code field, and a code cannot be edited afterwards. Documents imported through the interface get codes `DOC-0001`, `DOC-0002`, and so on, not `CM-01`... Only `knowledge curate` (Method B, Case 2) sets the registry codes. The reference questions of Section 4.13 (`expected_document`: `CM-10`...) name their expected document by registry code; after an import through the interface the codes differ (`DOC-0001`...), so `kb_eval.py` cannot match them (not tested). For the demonstration bases, use Method B, Case 2 (`sources-migrate`, `adopt`, `curate`), which needs no typing; use the table below only to check what the interface shows, or for a hand-made import.
+* **Reliability, number, date, validity, licence.** They are not in the import table. Set them afterwards on the document page, form **Metadata**: **Reliability** starts at `unofficial`, which is wrong for an official law (use the **Reliability** column below), and the licence of GL-05 and GL-06 is `LicenseRef-US-Federal-Government-Public-Domain` (field **License**), the redistribution status `allowed` of these two documents being justified by it. The validity is `unknown` for all 44 documents.
+* **File names.** Find the line of a file with the **File name** column. Seven files carry a name that does not match the registry title (Section 4.9): for those, go by the file name, not by the title. A file whose name is not in the table is not a document of the registry: you decide its values.
+* **Duplicates.** Importing a file already present in the base (same SHA-256) is refused.
+
+Values per document, taken from `knowledge_bases/curation/documents.curation.json` (the registry; Rights recorded: 41 `unknown`, 2 `allowed`, 1 `restricted`):
+
+**Base CM** (17 documents). Jurisdiction: `CM`.
+
+| Code | File name | Title | Document type | Language | Redistribution | Reliability |
+|---|---|---|---|---|---|---|
+| CM-01 | `CM-01_Law_No_2024-017_of_23_December_2024_on_the_Protection_of_Personal_Data.pdf` | Loi n°2024/017 du 23 décembre 2024 relative à la protection des données à caractère personnel | `law` | `fr` | `unknown` | `official` |
+| CM-02 | `CM-02_Law_No_2010-013_of_21_December_2010_Regulating_Electronic_Communications_in_Cameroon.pdf` | Loi n°2010/013 du 21 décembre 2010 régissant les communications électroniques au Cameroun | `law` | `fr` | `unknown` | `unknown` |
+| CM-03 | `CM-03_Law_No_2015-006_of_20_April_2015_Amending_Law_2010-013.pdf` | Loi n°2015/006 du 20 avril 2015 modifiant et complétant certaines dispositions de la loi n°2010/013 | `law` | `fr` | `unknown` | `unknown` |
+| CM-04 | `CM-04_Law_No_2010-012_of_21_December_2010_on_Cybersecurity_and_Cybercriminality.pdf` | Loi n°2010/012 du 21 décembre 2010 relative à la cybersécurité et la cybercriminalité au Cameroun | `law` | `fr` | `unknown` | `unknown` |
+| CM-05 | `CM-05_Law_No_86-016_of_6_December_1986_on_the_General_Reorganisation_of_Civil_Protection.pdf` | Loi n°86/016 du 6 décembre 1986 portant réorganisation générale de la protection civile | `law` | `fr` | `unknown` | `unofficial` |
+| CM-07 | `CM-07_Decree_No_98-031_of_9_March_1998_on_the_Organisation_of_Emergency_and_Rescue_Plans.pdf` | Rapport du Cameroun sur la Décennie internationale de la prévention des catastrophes naturelles (IDNDR) | `report` | `fr` | `unknown` | `unknown` |
+| CM-08 | `CM-08_Decree_No_2005-124_on_Emergency_Telecommunications_as_Cited_by_IFRC.pdf` | Décret n°2005/124 du 15 avril 2005 portant organisation du Ministère des Postes et Télécommunications | `decree` | `fr` | `unknown` | `unknown` |
+| CM-09 | `CM-09_Law_No_90-047_of_19_December_1990_on_the_State_of_Emergency.pdf` | Loi n°90/047 du 19 décembre 1990 relative à l'état d'urgence | `law` | `fr` | `unknown` | `unknown` |
+| CM-10 | `CM-10_National_Contingency_Plan_Plan_National_de_Contingence_PNC.pdf` | Plan national de contingence du Cameroun, livre premier (avril 2011) | `plan` | `fr` | `unknown` | `unknown` |
+| CM-11 | `CM-11_Law_No_2019-024_of_24_December_2019_on_the_General_Code_of_Regional_and_Local_Authorities.pdf` | Loi n°2019/024 du 24 décembre 2019 portant Code général des collectivités territoriales décentralisées | `law` | `fr` | `unknown` | `unknown` |
+| CM-12 | `CM-12_IFRC_Republic_of_Cameroon_Mapping_of_International_Disaster_Response_Laws_Rules_and_Principles_2021.pdf` | IFRC — Republic of Cameroon: Mapping of International Disaster Response Laws, Rules and Principles (mai 2021, brouillon) | `report` | `en` | `unknown` | `summary` |
+| CM-13 | `CM-13_IFRC_Disaster_Risk_Management_Law_Template_Cameroon_2022.pdf` | IFRC — Republic of Cameroon: Mapping of Legal and Policy Arrangements for Disaster Risk Management, including Public Health Emergencies and international disaster assistance | `report` | `en` | `unknown` | `summary` |
+| CM-14 | `CM-14_National_Artificial_Intelligence_Strategy_SNIA_July_2025_MINPOSTEL.pdf` | Article de presse (Investir au Cameroun) sur la Stratégie nationale d'intelligence artificielle | `press` | `fr` | `unknown` | `unofficial` |
+| CM-15 | `CM-15_Statement_of_Cameroon_on_Protection_of_Persons_in_the_Event_of_Disasters_UN_General_Assembly_Sixth_Committee_79th_Session.pdf` | Déclaration du Cameroun, 79e session de l'Assemblée générale des Nations unies, Sixième Commission : protection des personnes en cas de catastrophe | `statement` | `fr` | `unknown` | `unknown` |
+| CM-16 | `CM-16_UNICEF_Cameroon_Floods_Flash_Update_No_5_Far_North_24_October_2024.pdf` | UNICEF Cameroon — Floods Flash Update No. 5, Far North (24 octobre 2024) | `report` | `en` | `unknown` | `summary` |
+| CM-17 | `CM-17_Gavi_Cholera_in_Cameroon_When_Climate_Disaster_Unleashes_an_Epidemic.pdf` | Banque mondiale / MoPH Cameroun — Environmental and Social Commitment Plan, Health Security Program in Western and Central Africa, Phase III (P508837) | `report` | `en` | `unknown` | `unknown` |
+| CM-18 | `CM-18_Cholera_Preparedness_and_Response_Plan_Ministry_of_Public_Health.pdf` | Plan de préparation et de riposte au choléra, Ministère de la Santé publique | `plan` | `fr` | `unknown` | `unknown` |
+
+**Base AE** (9 documents). Jurisdiction: `AE`.
+
+| Code | File name | Title | Document type | Language | Redistribution | Reliability |
+|---|---|---|---|---|---|---|
+| AE-01 | `AE-01_Federal_Decree-Law_No_45_of_2021_on_the_Protection_of_Personal_Data.pdf` | Federal Decree-Law No. (45) of 2021 concerning the Protection of Personal Data | `law` | `en` | `unknown` | `unknown` |
+| AE-02 | `AE-02_UAE_National_Strategy_for_Artificial_Intelligence_2031.pdf` | UAE National Strategy for Artificial Intelligence 2031 | `strategy` | `en` | `unknown` | `unknown` |
+| AE-04 | `AE-04_How_the_UAE_Public_Alert_Chain_Works_UAE-Alert_Cell_Broadcast_NCEMA_TDRA.pdf` | The UAE Charter for the Development and Use of Artificial Intelligence (juillet 2024) | `charter` | `en` | `unknown` | `unknown` |
+| AE-05 | `AE-05_Federal_Decree-Law_No_35_of_2024_on_the_Reorganisation_of_the_Civil_Defence_Authority.pdf` | Federal Decree-Law No. (35) of 2024 on the Reorganization of the Civil Defence Authority | `law` | `en` | `unknown` | `unknown` |
+| AE-06 | `AE-06_Record_Rainfall_of_16_April_2024_NCM_Figures.pdf` | Unprecedented rainfall in the United Arab Emirates (Natural Hazards 121, 2025) | `paper` | `en` | `unknown` | `unofficial` |
+| AE-09 | `AE-09_Federal_Decree-Law_No_3_of_2003_Regulating_the_Telecommunications_Sector_as_Amended.pdf` | Federal Decree-Law No. (3) of 2003 Regulating Telecommunications | `law` | `en` | `unknown` | `unknown` |
+| AE-10 | `AE-10_Federal_Decree-Law_No_34_of_2021_on_Countering_Rumours_and_Cybercrimes.pdf` | Federal Decree-Law No. (34) of 2021 on Countering Rumors and Cybercrimes | `law` | `en` | `unknown` | `unknown` |
+| AE-11 | `AE-11_Federal_Decree-Law_No_6_of_2007_Establishing_the_National_Centre_of_Meteorology_as_Amended_Latest_Amendment_2026.pdf` | Federal Decree-Law No. (6) of 2007 regarding the Establishment and Regulation of the National Center of Meteorology (NCM) | `law` | `en` | `unknown` | `unknown` |
+| AE-12 | `AE-12_TRA_Technical_Specification_TS040_Cell-Broadcast_Requirements_for_Handsets_Effective_1_January_2016.pdf` | TRA Technical Specification — Enabling Cell Broadcast for National Public Warning Service (UAE-Alert), TS FS 001 v2.0 | `standard` | `en` | `unknown` | `unknown` |
+
+**Base GL** (16 documents). Jurisdiction: empty.
+
+| Code | File name | Title | Document type | Language | Redistribution | Reliability |
+|---|---|---|---|---|---|---|
+| GL-01 | `GL-01_EU_Directive_2018-1972_Electronic_Communications_Code.pdf` | Directive (EU) 2018/1972 establishing the European Electronic Communications Code (version consolidée EUR-Lex du 18.10.2024) | `law` | `en` | `unknown` | `summary` |
+| GL-02 | `GL-02_EU_Regulation_2024-1689_Artificial_Intelligence_Act.pdf` | Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence (AI Act) | `law` | `en` | `unknown` | `official` |
+| GL-03 | `GL-03_EU_Regulation_2016-679_General_Data_Protection_Regulation.pdf` | Regulation (EU) 2016/679 on the protection of natural persons with regard to the processing of personal data (GDPR) | `law` | `en` | `unknown` | `official` |
+| GL-04 | `GL-04_Philippines_Republic_Act_10639_Free_Mobile_Disaster_Alerts_2014.pdf` | Republic Act No. 10639 (20 juin 2014) mandating telecommunications service providers to send free mobile alerts | `law` | `en` | `unknown` | `unofficial` |
+| GL-05 | `GL-05_US_47_CFR_Part_10_Wireless_Emergency_Alerts.pdf` | 47 CFR Part 10 — Wireless Emergency Alerts (extrait) | `regulation` | `en` | `allowed` | `official` |
+| GL-06 | `GL-06_US_FCC_Hawaii_False_Alert_Investigation_Report_2018.pdf` | FCC — Report and Recommendations: Hawaii Emergency Management Agency, January 13, 2018 False Alert | `report` | `en` | `allowed` | `official` |
+| GL-07 | `GL-07_Japan_J-Alert_National_Instantaneous_Warning_System.pdf` | World Bank / GFDRR — Information and Communication Technology for Disaster Risk Management in Japan (octobre 2019) | `report` | `en` | `restricted` | `summary` |
+| GL-09 | `GL-09_UN_Early_Warnings_for_All_Executive_Action_Plan_2023-2027.pdf` | UN — Early Warnings for All: Executive Action Plan 2023-2027 | `plan` | `en` | `unknown` | `official` |
+| GL-11 | `GL-11_ITU_Guidelines_for_National_Emergency_Telecommunication_Plans.pdf` | ITU — Guidelines for national emergency telecommunication plans | `guideline` | `en` | `unknown` | `official` |
+| GL-12 | `GL-12_ITU-T_X.1303_Common_Alerting_Protocol_CAP_1.2.pdf` | ITU-T X.1303 bis (03/2014) — Common alerting protocol (CAP 1.2) | `standard` | `en` | `unknown` | `official` |
+| GL-13 | `GL-13_UNDRR_Sendai_Framework_for_Disaster_Risk_Reduction_2015-2030.pdf` | UNDRR — Sendai Framework for Disaster Risk Reduction 2015-2030 | `framework` | `en` | `unknown` | `official` |
+| GL-14 | `GL-14_African_Union_Malabo_Convention_Cybersecurity_and_Data_Protection_2014.pdf` | African Union Convention on Cyber Security and Personal Data Protection (EX.CL/846(XXV)) | `treaty` | `en` | `unknown` | `unknown` |
+| GL-15 | `GL-15_African_Union_Continental_Artificial_Intelligence_Strategy_2024.pdf` | African Union — Continental Artificial Intelligence Strategy: Harnessing AI for Africa's Development and Prosperity | `strategy` | `en` | `unknown` | `unknown` |
+| GL-16 | `GL-16_WHO_Ethics_and_Governance_of_Artificial_Intelligence_for_Health_2021.pdf` | WHO — Ethics and governance of artificial intelligence for health | `guideline` | `en` | `unknown` | `official` |
+| GL-17 | `GL-17_WHO_International_Health_Regulations_2005.pdf` | Règlement sanitaire international (2005) — document A77/A/CONF./14 de la 77e Assemblée mondiale de la Santé (1er juin 2024) | `treaty` | `fr` | `unknown` | `official` |
+| GL-18 | `GL-18_NIST_Artificial_Intelligence_Risk_Management_Framework_1.0.pdf` | NIST AI 100-1 — Artificial Intelligence Risk Management Framework (AI RMF 1.0) | `framework` | `en` | `unknown` | `official` |
+
+**Base ITU** (2 documents). Jurisdiction: empty.
+
+| Code | File name | Title | Document type | Language | Redistribution | Reliability |
+|---|---|---|---|---|---|---|
+| ITU-Y.3172 | `T-REC-Y.3172-201906-I!!PDF-E.pdf` | ITU-T Y.3172 (06/2019) — Architectural framework for machine learning in future networks including IMT-2020 | `standard` | `en` | `unknown` | `official` |
+| ITU-AI4G-2025-6 | `T-AI4G-AI4GOOD-2025-6-PDF-E.pdf` | ITU — AI Ready: Analysis towards a Standardized Readiness Framework (AI4GOOD-2025-6) | `report` | `en` | `unknown` | `official` |
+
+Titles are given as the registry writes them (French or English, as the document).
 
 ### 4.6 Process documents
 
@@ -530,13 +628,16 @@ Seven files have a file name that does not match the title in the registry (CM-1
 
 `backend/scripts/build_kb_from_pdfs.py` chains the steps of Sections 4.4 to 4.8 for one base. Each step calls `python -m app.cli ...` (printed with a leading `$`).
 
-Order of operations: create the workspace first (Section 2.2), create GL with the right kind, then build.
+Order of operations: create the workspace first (Section 2.2), create the bases with their kind and languages (the script keeps an existing base and, when it has to create one itself, passes neither kind nor language), then build. The documents of each base keep their own language whatever the base declares (Section 4.2).
 
 ```bash
 cd alerte-platform/backend
 source .venv/bin/activate
 python -m app.cli workspace create --name "ALERTE — Demonstration"       # keep the owner token (terminal only)
-python -m app.cli knowledge kb-create --code GL --name GL --kind global_practices --scope-kind global
+python -m app.cli knowledge kb-create --code CM --name Cameroun --kind national --scope-kind country --language fr --language en
+python -m app.cli knowledge kb-create --code AE --name AE --kind national --scope-kind country --language en
+python -m app.cli knowledge kb-create --code GL --name GL --kind global_practices --scope-kind global --language en --language fr
+python -m app.cli knowledge kb-create --code ITU --name ITU --kind mixed --scope-kind organization --language en   # only if you build ITU
 python scripts/build_kb_from_pdfs.py --country CM --src <PDF>/CM --publish --note "v1"
 python scripts/build_kb_from_pdfs.py --country GL --src <PDF>/GL --publish --note "v1"
 python scripts/build_kb_from_pdfs.py --country AE --src <PDF>/AE --publish --note "v1"
@@ -544,7 +645,7 @@ python scripts/build_kb_from_pdfs.py --country ITU --scope-kind organization --s
 ```
 
 * Arguments: `--country` (required, the base code), `--src` (required, the folder that contains the PDFs directly), `--scope-kind {country,global,organization}` (default `country`), `--curation` (default `knowledge_bases/curation/documents.curation.json`), `--workspace-name` (default `ALERTE — Demonstration`, used only when no workspace exists), `--allow-partial`, `--publish`, `--note` (default `Base rebuilt from the PDFs`).
-* Steps: 0 checks (PDFs found, curation file present, embeddings server reachable and the model served); 1 workspace (creates one only if none exists, and prints the owner token once); 2 base (`kb-create` unless it exists, in which case it is kept); 3 copy (`sources-migrate --apply`, manifest in the data folder); 4 `adopt`; 5 `curate` (stops if the folder lacks documents expected by the registry, unless `--allow-partial`, which prints "WARNING: PARTIAL base (--allow-partial): do not present it as complete"); 6 `build --steps process,embed,index,check`; 7 `status` and `check`; 8 publication, only with `--publish` and only if everything is complete.
+* Steps: 0 checks (PDFs found, curation file present, embeddings server reachable and the model served); 1 workspace (creates one only if none exists, and prints the owner token once); 2 base (`kb-create` unless it exists, in which case it is kept; a base created here has no declared language and, for GL, the kind `national`); 3 copy (`sources-migrate --apply`, manifest in the data folder); 4 `adopt`; 5 `curate` (stops if the folder lacks documents expected by the registry, unless `--allow-partial`, which prints "WARNING: PARTIAL base (--allow-partial): do not present it as complete"); 6 `build --steps process,embed,index,check`; 7 `status` and `check`; 8 publication, only with `--publish` and only if everything is complete.
 * Effect: creates a base, copies PDFs into the data folder, writes the database. It deletes nothing and writes no secret. Do not redirect its output through `tee` while step 1 may create the workspace: the owner token would be written to the log. With the workspace created first, `tee` is safe.
 * Repeatable: run the same command again to resume; finished steps are skipped.
 * Exit codes: 0 complete; 2 base incomplete, not published; 3 publication refused; 1 a precondition failed (`STOPPED: ...` on stderr).
@@ -596,11 +697,15 @@ Not yet run by the team; the operations exist in the interface and the HTTP API.
 
 ```bash
 cd alerte-platform/backend
-python scripts/kb_eval.py --api http://localhost:8000 --token <facilitator-or-owner-token> \
-  --out <output-folder> --label hybrid --collections CM
+OUT="$HOME/alerte-kb-eval"; mkdir -p "$OUT"                       # a folder outside the repository
+cp ../knowledge_bases/evaluation/questions.jsonl "$OUT"/          # the script READS questions.jsonl from --out
+read -rs TOKEN                                                    # paste the facilitator or owner token, then Enter
+python scripts/kb_eval.py --api http://localhost:8000 --token "$TOKEN" \
+  --out "$OUT" --label hybrid --collections CM
+unset TOKEN
 ```
 
-* Arguments: `--api`, `--token` (required), `--out` (required), `--label` (default `run`), `--k` (default 5), `--collections` (required, for example `CM` or `CM,AE`). Effect: reads the API, writes `results_<label>.json` into `--out`; creates nothing in the workspace. Pick an `--out` folder outside the repository unless you intend to commit the result.
+* Arguments: `--api`, `--token` (required), `--out` (required: it must already contain `questions.jsonl`, otherwise the script fails), `--label` (default `run`), `--k` (default 5), `--collections` (required, for example `CM` or `CM,AE`). Effect: reads the API (the only POST is the search), writes `results_<label>.json` into `--out`; creates nothing in the workspace. Check first, with the search test of Section 4.11, that the search is hybrid: the script records `search_degraded_lexical_only` in its result, and a lexical-only run is not the T1 measurement of the hybrid search. Prerequisite: a running backend and published bases with vectors.
 * **Evaluation page** (`/evaluation`, Section 14) computes metric T1 per exercise from a question set stored in the database. That question set can only be loaded through the HTTP API (`POST /api/v1/evaluation/kbs/{kb_id}/questions`, or `/questions/import` with a CSV of columns `question` and `expected_doc_code`); `questions.jsonl` has other field names and cannot be imported as is.
 * The figures of `docs/knowledge-base/retrieval-evaluation.md` cite a result file that is not in the repository.
 
@@ -941,7 +1046,15 @@ A **model profile** is a connection sheet: provider, exact model name, and the N
 5. **Edit** then **Save** (toast **Profile saved**). **Delete** is refused while an agent, archived ones included, uses the profile: "change that agent's profile first".
 6. Assign the profile in the agent dialog, field **Model profile**.
 
-Rules: the endpoint reference must be a variable name, never a URL. A profile can point to another server declared in `backend/.env` (for example `ALERTE_LLM_AWS_BASE_URL`; the `.env` file is re-read when it changes). A profile of type `cassette` needs a cassette name that this form cannot set. A running exercise keeps a frozen copy of the profile in its snapshot.
+Rules (verification level: code read in `app/agents/endpoints.py`, `providers.py`, `simulation/snapshot.py`; not run for this edit):
+
+* The endpoint reference must be a variable name, never a URL. Allowed names: `ALERTE_LLM_BASE_URL`, any `ALERTE_LLM_<NAME>_BASE_URL`, or a name listed in `ALERTE_LLM_ENDPOINT_REFS` (comma separated, in `backend/.env`). Any other name is refused (`model_profile.endpoint_not_allowed`).
+* **Protected remote servers need `api_key_ref`, API only.** A profile that points to `ALERTE_LLM_AWS_BASE_URL` sends **no key** unless its `extra.api_key_ref` is `ALERTE_LLM_AWS_API_KEY` (the key name must pair with the address name: `ALERTE_LLM_<X>_API_KEY` goes with `ALERTE_LLM_<X>_BASE_URL`, or with the default server). The interface cannot set it, so create or patch the profile with the API: `PATCH /api/v1/model-profiles/<id>` with `{"extra": {"api_key_ref": "ALERTE_LLM_AWS_API_KEY"}}`. Without it, a protected server answers HTTP 401. The default key `ALERTE_LLM_API_KEY` is sent only to the default server.
+* **Fill the Model field.** In real-model mode, a profile that has a provider but no model name blocks the launch with `agent.no_model_profile`, even when `ALERTE_LLM_MODEL` is set: the default model is used only by an agent with **no** profile at all. The same message appears for an agent without a profile when `ALERTE_LLM_MODEL` is not set, or when `ALERTE_LLM_MODE` is not `openai_compat`.
+* Network rules apply to every model server, the default one included: no redirect is followed, proxy variables (`HTTPS_PROXY`...) are ignored, link-local and cloud-metadata addresses are refused, and a DNS name that resolves to a loopback address is refused (write `localhost` or a literal address such as `127.0.0.1`). Behind a proxy-only network or through a tunnel alias, the server is therefore unreachable.
+* **Test connection** sends a REAL request to the model server every time. The readiness of an exercise sends one short ping per distinct profile; that result, failure included, is reused for 20 s: after fixing the server wait 20 s before **Re-check**. Do not open the preparation page of an exercise on a metered server without intending to call it. These pings are not counted in the exercise budget.
+
+A profile can point to another server declared in `backend/.env` (for example `ALERTE_LLM_AWS_BASE_URL`; the `.env` file is re-read when it changes). A profile of type `cassette` needs a cassette name that this form cannot set, and an exercise created in `cassette` mode cannot replay anything: the API accepts the mode, but the exercise settings reject any cassette name (Section 10.2). Use `ai` or `scripted`. A running exercise keeps a frozen copy of the profile in its snapshot.
 Verification: the readiness of an exercise in real-model mode (Section 10.5) tests the effective profile of each seat and reports `provider.reachable` with the latency, or `provider.test_failed` with the exact model name and the variable name.
 
 **Method B: HTTP API / script only**
@@ -1497,7 +1610,9 @@ What is checked (the messages are English strings, for example `no seat defined`
 | Warning | `seat.human_no_agent` | Human seat without an agent. |
 | Info | `document.redistribution_unknown` | Redistribution right of a document unknown. |
 
-The test call is not counted in the exercise budget and its result is cached for 20 seconds. In scripted mode no model is tested (`provider.scripted`). With a cap of 450 and an estimate of 456, `budget.high` is only a warning.
+The test call is not counted in the exercise budget and its result is cached for 20 seconds (a failure too: wait 20 s after fixing the server before **Re-check**). In scripted mode no model is tested (`provider.scripted`). With a cap of 450 and an estimate of 456, `budget.high` is only a warning; with the server default 199, the estimate 456 exceeds 1.5 × 199 and blocks (`budget.exceeds`).
+
+**What the readiness does NOT check** (verification level: `app/simulation/readiness.py` read; not run): that the embeddings server is up (publishing a base requires complete vectors, but if the embedder stops afterwards, searches silently fall back to lexical only: the search test of Section 4.11 shows it); that the exercise will fit with other running exercises beyond the launch-time limit; the commitment and snapshot hashes (computed at launch). Opening this page and clicking **Re-check** sends a real request to the model server in real-model mode.
 
 Expected result: the badge **Ready** once the blocking items are cleared. While no mandate is validated and no registry is reviewed, the warnings `institution.no_mandates` and `registry.not_reviewed` are expected.
 Verification: the exercise state is `ready` in the list.
@@ -1511,7 +1626,7 @@ Step 8 reads the readiness, stops with the blocking items if there are any, and 
 **Method A: Web Interface**
 
 1. On the exercise page, click **Launch the exercise**. The button is enabled only in state `ready` ("Mark the exercise ready first; launching freezes the configuration (snapshot)").
-2. The readiness is computed again; the configuration is frozen (a snapshot with its hash is stored and written as the first event of the journal); the state becomes `running`; the room `/room/<id>` opens (Section 11).
+2. The readiness is computed again (a new real ping to the model server in real-model mode); the configuration is frozen (a snapshot with its hash is stored and written as the first event of the journal); the state becomes `running`; the room `/room/<id>` opens (Section 11).
 
 Expected result: state `running`, the clock and the budget counter appear in the room.
 Verification: the exercise appears on **Simulation Room** (`/room`).
@@ -1522,7 +1637,7 @@ Launching a real-model exercise has **no command**: the seed script deliberately
 
 ### 10.7 Pause, resume and budget exhaustion
 
-**Web Interface Only.** Buttons of the room (Section 11.3): **Pause**, **Resume**, **Step**, **Stop**, **Surprise**, and the pace selector.
+**Web Interface Only.** Use the **owner** token for the room: the room shows its command buttons (**Pause**, **Resume**, **Step**, **Stop**, **Surprise**, seat hand-over, public warning) only when the signed-in role is `owner`. A facilitator token can create and launch the exercise but does not see them, although the server accepts the commands (known defect of the interface, `features/room/RoomPage.tsx`; to be fixed separately). Buttons of the room (Section 11.3): **Pause**, **Resume**, **Step**, **Stop**, **Surprise**, and the pace selector.
 
 * `Automatic`: events follow each other. `Manual (step by step)`: the engine waits for a **Step** click between events. `Automatic with delay`: waits `delay_s` seconds between events; neither the creation dialog nor the room selector sets a delay, so from the interface this pace behaves like `Automatic`.
 * **Budget used up**: the exercise goes to `paused` with an error of component `budget`. **Resume** without extending pauses it again at once: type a number in **Extend budget by** first ("Number of additional model calls granted when resuming after the call ceiling was reached"; 0 to 100000).
@@ -1530,6 +1645,31 @@ Launching a real-model exercise has **no command**: the seed script deliberately
 
 
 ---
+
+### 10.8 Checklist before launching (consolidated order)
+
+Each line is a real control of the application unless it says "manual". Do them in this order; items 1 to 9 refer to earlier sections, items 10 to 15 to this section (the order of 12 matters: revoke before any link exists). Verification level: the order is derived from the code and the sections above; it has not been replayed end to end for this edit.
+
+| # | Check | How | Source |
+|---|---|---|---|
+| 1 | Environment ready | from `alerte-platform/`: `python scripts/doctor.py` (backend README, Section 7.4) | automatic |
+| 2 | `backend/.env` holds an **absolute** `ALERTE_DATA_DIR` and the server addresses; the backend runs on that folder (with `scripts/dev.py`, which overrides `ALERTE_DATA_DIR`, pass `--data-dir <the same absolute path>`) | Section 1.5 | manual |
+| 3 | Embeddings server up | `curl <ALERTE_EMBED_BASE_URL>/models` | manual |
+| 4 | Workspace created from the command line, owner token saved; if you rotate owner tokens, do it NOW (an owner token is always a root: revoking it does not affect other owner tokens, but revoking any token invalidates the tokens it created) | Sections 2.2 and 2.4 | manual |
+| 5 | Knowledge bases built **and published**, vectors `n/n` | Sections 4.7 to 4.10; `kb-list` shows state `ready` | automatic (publish refuses incomplete vectors) |
+| 6 | Agents with a model name (if a profile is used), tools, limits and knowledge access | Section 7 | blocking `agent.*` |
+| 7 | Institutions, action catalogue, mandates **validated with a real source**, registry reviewed | Sections 5 to 6 | warnings `institution.no_mandates`, `registry.not_reviewed` |
+| 8 | Generation server up (real-model mode); each model profile tested | Section 7.5: **Test connection** (real request) | automatic |
+| 9 | Scenario imported and linted | Section 8.4 | blocking `scenario.*`, `inject.*` |
+| 10 | Exercise created with the right mode and a budget that does not block (type **450** for the full Rising Waters exercise: the estimate of 456 then gives only the warning `budget.high`; it blocks above 1.5 × the cap; the seed script defaults to `--max-calls 330`, pass `--max-calls 450` to match) | Section 10.2 and 10.3 | blocking `budget.exceeds` |
+| 11 | Seats saved; human seats named | Section 10.4 | blocking `seat.*` |
+| 12 | Last chance to revoke tokens you no longer need: seat links (created in 10.4), observer tokens and QR codes created BEFORE this point die with a revoked parent, so revoke first and recreate the links afterwards | Section 2.4 | manual (a revoked parent invalidates its children; a child never outlives its parent: an owner token issued with `--expires-in-hours` also limits every link it creates) |
+| 13 | **Re-check**: no blocking item; read the warnings | Section 10.5 | automatic |
+| 14 | No other exercise currently running (limit `ALERTE_MAX_CONCURRENT_EXERCISES`; an `interrupted` exercise is not counted until it is resumed, but resume it or stop it before recording) | `/room` picker | blocking `exercise.capacity_reached` at launch |
+| 15 | **Mark as ready**, then **Launch** while signed in as owner | Sections 10.5 to 10.7 | automatic |
+
+The configuration is frozen at launch: validate mandates and review the registry **before** it. There is no command-line pre-flight for an exercise; the available controls are `GET /api/v1/ready` (services), `GET /api/v1/exercises/<id>/readiness` (exercise), `GET /api/v1/knowledge-bases/<id>/status` (base) and `POST /api/v1/model-profiles/<id>/test` (profile). The profile test and the exercise readiness (in real-model mode) send a real request to the model server.
+
 
 ## 11. Watching the simulation
 
@@ -1662,7 +1802,7 @@ Fallback decisions are ignored by these rules. Each signal has a link **open gap
 
 **Web Interface Only.** **Human seat.** Set **Played by** = `Human` and a **Human name** in the seats (Section 10.4), save, and click **Seat link**. The player opens the personal link `/play#t=<seat token>`. The page shows the role card, the knowledge bases of the seat and the current event, and offers **Search your knowledge bases**, **Ask the legal adviser** (counted against the limit), **Stage message** and **Submit decision**. The decision follows the rules of an AI agent: cite an exact quote of a retrieved passage (**Cite this excerpt** fills the citation) or choose "No legal basis found". During the exercise, a seat can be handed to a human or back to the agent from the room (Section 11.3), or from the presentation mode with `Q` (audience QR code; the interface must be opened through the IP address of the machine, not `localhost`). Takeover after the deadline is described in Section 10.4.
 
-**Observer.** An owner creates a token with the role `observer` on `/settings/tokens` (**Access tokens**, **Create a token**: **Role**, **Label**, **Expires in (hours)**; the token is shown once). The observer opens `/watch#t=<observer token>`: a read-only room without signals ("Read-only"). The page lists the exercises that the token can see and shows the first.
+**Observer.** An owner creates a token with the role `observer` on `/settings/tokens` (**Access tokens**, **Create a token**: **Role**, **Exercise** (**required** for an observer: the token is bound to that one exercise), **Label**, **Expires in (hours)**; the token is shown once). The interface does not build the link: you type `/watch#t=<observer token>` after the address of the application. The observer sees a read-only room without signals ("Read-only") of that one exercise, in a public projection: the title and body of injects, free-text justifications, scenarios, mandates and unconfirmed gaps are not shown. Revoking the token that created this observer token (for example an owner token you rotate) also invalidates it: create it last.
 
 ### 11.8 The technical-errors banner
 
@@ -1861,6 +2001,9 @@ Facts to know:
 * **Language.** The generated content (headings, labels, exports) is in English, whatever the interface language. Reports generated and published before the translation stay in French, because a published version is immutable. The two `origin` labels of the report list stay in French by design: `analyse antérieure` (imported prior report) and `généré par l'exercice` (generated report). The text of the findings quotes the scenario and corpus data in their own language.
 * **Versions.** From the interface, **Generate** creates a new report at version 1 each time. A further version of the same report needs the API (`POST /api/v1/exercises/<id>/reports` with a `report_id`); the section **Compare two versions** appears from two versions. Editing the content of a draft is API only (`PUT /api/v1/report-versions/<id>/content`).
 * **PDF.** WeasyPrint renders the PDF when it and its system libraries are present; otherwise a plain fallback renderer is used (Helvetica, text only, Latin characters, no formatted tables). The other four formats do not depend on it.
+* **Confidentiality** (`internal` by default, `restricted` or `public`) is set when the report is created and cannot change afterwards (`report.confidentiality_fixed`). The interface button **Generate** creates an `internal` report; a `public` one needs the API: `POST /api/v1/exercises/<id>/reports` with `{"confidentiality": "public"}`.
+* **Public reports show confirmed findings only** (verification level: `app/reports/public.py` read and its automated tests; not replayed on a real exercise). The projection is applied when the report is read and rendered, also to older versions: the lists of hypotheses, rejected and disputed gaps are emptied and their counts, the decision and citation totals of the summary are blanked; the scorecard grade, the metrics T2, T3, T4 and T5, model names and free text show "withheld in a public report". The metrics T1 and T6 keep only their value, pass/fail and threshold (T1 also the number of questions of the question set); no count of gaps, decisions or citations remains in the summary or in these metrics (the findings count and severity split of the confirmed findings, the totals of the public decision timeline and the ledger event count stay: they are public data). Model names become an empty list. The decision timeline keeps its structure and the public decisions (as the public ledger view does). Exports saved with an older public marker are regenerated on the next download.
+* **T3 never appears in a report**: reports are always produced without the evaluation operator capability, so T3 reads "restricted to the evaluation operator" in an internal report and "withheld in a public report" in a public one.
 * Reports on a real-model exercise of the demonstration instance are not yet run by the team.
 
 **Method B: HTTP API / script only**
@@ -1895,7 +2038,7 @@ No script. Generation `POST /api/v1/exercises/<id>/reports` (returns a job), pub
 
 3. Section **Scorecard (13 dimensions)**: criteria answered `Yes`, `Partial`, `No` or `Not assessed`; a dimension with no assessed criterion is "not assessed", not a score of 0. The button **AI assessment** asks the model to propose answers with cited evidence; they stay "AI — to review" until a human clicks **Validate {n} answer(s)** with a name ("AI — validated by {who}"). The AI judge reads the facts of the exercise, never the gaps; an answer without evidence stays "not assessed".
 
-Expected result: T2 and T6 are computed from the journal of the exercise; T4 needs reviewed gaps (Section 12.4); T1 and T3 need questions and sealed fixtures that only the API creates (`POST /api/v1/evaluation/kbs/{id}/questions`, and `POST /api/v1/evaluation/fixtures`, which requires the evaluation operator capability: an owner token plus the `X-Alerte-Eval-Operator` header matching `ALERTE_EVAL_OPERATOR_KEY_SHA256`); T5 needs at least three cloned exercises (**Clone & re-run**, Section 10.3). The evaluation and the scorecard are not yet run by the team on a real exercise. On the real-model exercise of 28 Nov 2026 the T6 criterion on calls is not met: 234 calls against a limit of 199 (measured on the demonstration instance; not stored in a repository file).
+Expected result: T2 and T6 are computed from the journal of the exercise; T4 needs reviewed gaps (Section 12.4); T1 and T3 need questions and sealed fixtures that only the API creates (`POST /api/v1/evaluation/kbs/{id}/questions`, or the CSV import `POST /api/v1/evaluation/kbs/{id}/questions/import` with columns `question` and `expected_doc_code`; and `POST /api/v1/evaluation/fixtures`, which requires the evaluation operator capability: an `owner` token **plus** the header `X-Alerte-Eval-Operator: <key>` where the SHA-256 of `<key>` equals `ALERTE_EVAL_OPERATOR_KEY_SHA256` in `backend/.env`; without that variable nobody can seal fixtures; the interface never sends the header). For anyone who is not the operator, T3 is shown as "restricted" (status only: no value, no numerator, no expected key), fixtures list only their id, scenario, seal date and seal validity, and sealing answers a uniform 403. The T1 result does not say whether the dense (vector) signal was active: run the search test of Section 4.11 first, because a lexical-only T1 can pass or fail silently; T5 needs at least three cloned exercises (**Clone & re-run**, Section 10.3). The evaluation and the scorecard are not yet run by the team on a real exercise. On the real-model exercise of 28 Nov 2026 the T6 criterion on calls is not met: 234 calls against a limit of 199 (measured on the demonstration instance; not stored in a repository file).
 **Method B: HTTP API / script only**: `POST /api/v1/evaluation/exercises/{id}/run`, `GET`/`PUT /api/v1/scorecard/exercises/{id}`, `POST /api/v1/scorecard/exercises/{id}/assess`. No script.
 
 ### 14.5 What if…? (reform test)
@@ -1908,6 +2051,43 @@ Expected result: T2 and T6 are computed from the journal of the exercise; T4 nee
 4. Read **Result**: "gaps without reform", "with reform", **Resolved**, **Persistent**, **New**, and the verdict "The reform resolves {n} gap(s).", "The reform does not change the detected gaps." or "Warning: the reform creates {n} new gap(s).". Links: **Replay “with reform” in presentation mode**, **Open the room of the reform exercise**, **See in gap analysis**.
 
 Effects: two new exercises and their journals are created at each simulation. The real registry is never modified: the reform exists only in the settings of the "with reform" exercise, marked as an assumed hypothesis. Both runs are scripted, so the result shows what the rules do with the registry and the scenario, not what a model would do ("Scripted simulation (no AI)"). The counterfactual test of the demonstration is the mandate `CM-L15` (Section 6.4).
+
+### 14.6 Calibration of the negative search (D2)
+
+**What it is.** When a gap says "nothing in the corpus gives this institution that duty" (an absence), the engine runs a **negative search** in the knowledge bases of the exercise and classifies what it finds. The decision thresholds (term coverage and rank, two levels: strong and weak) are **calibrated** on reference cases. A calibration is a profile `{strong_coverage, strong_rank, weak_coverage, weak_rank, source}` held by the code constant `CALIBRATION` in `backend/app/gaps/constants.py`, or injected by the application as `negative_calibration`. Exercise settings cannot supply it. Calibration influences only absence-type gaps (rules that use the negative search); the other gaps and the retrieval itself are unchanged.
+
+**Current status (4 December 2026, from the code and `docs/validation/`):**
+
+| Element | Status | Evidence |
+|---|---|---|
+| Calibration profile | **ABSENT**: `CALIBRATION = None` | `backend/app/gaps/constants.py` |
+| Threshold calibration (D2-cal) | **BLOCKED**: 2 positive cases only; the founding document was not retrieved in the top 5; no multilingual label decision | [negative-search-calibration-2026-12-03.md](validation/negative-search-calibration-2026-12-03.md) |
+| Measurement tool (D2-mes) | run once on a copy of the data (self-reported, 2026-12-03) | same report, section 6 |
+| Verification on the real engine (D2-ver) | **NOT TESTED** | same report |
+| Rules and verdicts (mechanics) | automated tests with a **synthetic** profile: this is not a calibration | `backend/tests/gaps/` |
+| T2, P2, P3 | **NOT TESTED** | [etat-t2-p2-p3-d2-2026-12-04.md](validation/etat-t2-p2-p3-d2-2026-12-04.md) |
+
+**What happens without calibration (today).** The negative search still runs and is stored, but its verdict is always `inconclusive` (reason "decision thresholds not calibrated"). A gap that rests on an absence is never raised to `documented` through it; it stays `inferred` with a note, and its confidence stays low or medium. Nothing is blocked: the gap list, the review and the reports work, and they say so. The verdicts, when a calibration exists, are `strong_hit` (a passage matches: counter-evidence, the absence is doubtful), `weak_hit` (possible passage: absence not documented), `no_hit` (nothing found **and** the corpus coverage is complete), `inconclusive` and `unavailable` (no search possible: empty scope, all queries failed). Because `no_hit` also requires a complete expected-document coverage (`coverage = 1.0`) and the shipped base has no expected-document list, `no_hit` is out of reach even with a calibration, until that list exists.
+
+**Check whether a calibration is available.** There is no flag and no button. Open a gap that rests on an absence (**Gap analysis**, detail, section negative searches): the line "Reasons: decision thresholds not calibrated" mean none is active (the API's `measures` also carry `calibrated: false`, which the page does not display). Or read the constant, from `alerte-platform/backend/`: `grep -n "^CALIBRATION" app/gaps/constants.py`.
+
+**Measurement procedure (read-only; the only one that exists).** It measures candidate thresholds on a COPY of your data and writes a report; it never sets `CALIBRATION` and never changes a threshold.
+
+```bash
+cd alerte-platform/backend
+source .venv/bin/activate
+# The tool does NOT read backend/.env (only the process environment): export the embeddings settings in THIS shell, otherwise there is no
+# dense signal and the answer is always BLOCKED. The key is read without echo.
+export ALERTE_EMBED_BASE_URL=<same value as in backend/.env> ALERTE_EMBED_MODEL=<same value as in backend/.env>
+read -rs ALERTE_EMBED_API_KEY; export ALERTE_EMBED_API_KEY      # only if your embeddings server needs a key
+OUT="$HOME/alerte-negative-search"; mkdir -p "$OUT"             # outside the repository: the report contains workspace data
+python scripts/measure_negative_search.py --data-dir <your ALERTE_DATA_DIR> --workspace <workspace-id> --out "$OUT/report.json" --md "$OUT/report.md"
+```
+
+* Prerequisites: a built and published knowledge base with vectors; `<data-dir>/db/alerte.sqlite` present; validated mandates **with a real source** (these are the positive cases); the embeddings server reachable with the variables exported above (the docstring of the script says it loads `.env`; the code does not: this is a defect of the script, to be corrected separately; without a dense signal the tool answers `BLOCKED`). `--workspace` is required when several workspaces exist.
+* **Pass `--data-dir` explicitly**: its default is `backend/data`, not `ALERTE_DATA_DIR`, so it can measure another database than the one you use.
+* Output: Markdown on stdout, plus the two files you name. `summary.calibration_status` is `BLOCKED` (fewer than 30 positive cases, fewer than 10 distinct actions, or no dense signal) or `EVALUABLE`. `EVALUABLE` is not a calibration.
+* To calibrate for real you need at least 30 independent mandates on at least 10 actions, a decision on multilingual labels and synonyms, and an expected-document list per base; then a human reviews the report, fills `CALIBRATION` with a mandatory `source` pointing to the report, and raises `NEG_VERSION`. This is a code change, not a configuration: do not edit thresholds to make a measure pass. Verification level of this paragraph: tool arguments and report read; the tool was not run for this edit.
 
 ---
 
@@ -1952,7 +2132,7 @@ All paths are relative to `ALERTE_DATA_DIR` (default `./data`).
 
 Two settings can move files out of the data folder: `ALERTE_DB_URL` (the database is then not in `db/`) and `ALERTE_SIGNING_KEY_PATH` (the key is then not in `keys/`). Renaming the folder does not reset what you think it resets when either is set.
 
-**The trap.** The command line and the backend are separate processes. Each resolves `ALERTE_DATA_DIR` and reads `.env` from its **current directory**. Launched from `alerte-platform/` instead of `alerte-platform/backend/`, a process opens another database: the folders `backend/data` and `alerte-platform/data` can both exist. A shell variable overrides `.env`. `scripts/dev.py` forces `ALERTE_DATA_DIR` to its `--data-dir` option (default `backend/data`) for the backend it starts. A mismatch shows as `cli.no_workspace`, or as an interface that does not show what the CLI just built.
+**The trap.** The command line and the backend are separate processes. Both read `backend/.env` wherever they are started, but each resolves a relative `ALERTE_DATA_DIR` (default `./data`) from its **current directory**. Launched from `alerte-platform/` instead of `alerte-platform/backend/` (and without an absolute `ALERTE_DATA_DIR` in `.env`), a process opens another database: the folders `backend/data` and `alerte-platform/data` can both exist. A shell variable overrides `.env`. `scripts/dev.py` forces `ALERTE_DATA_DIR` to its `--data-dir` option (default `backend/data`) for the backend it starts. A mismatch shows as `cli.no_workspace`, or as an interface that does not show what the CLI just built.
 
 Check what a shell resolves. Run it from `alerte-platform/backend/`, virtual environment active, in **every** shell you use (backend, CLI, scripts).
 
@@ -1998,7 +2178,7 @@ Consequences:
 * `build_kb_from_pdfs.py` has no `--workspace` option. With two workspaces it stops at its first step with "workspace read failed". "New workspace" is therefore incompatible with that script. The bases of the new workspace are built with the individual commands, and the source PDFs already in `blobs/knowledge_sources/` are shared between workspaces (they are registered with `adopt`, not copied again):
 
 ```bash
-python -m app.cli knowledge kb-create --code CM --name CM --workspace <workspace-id>
+python -m app.cli knowledge kb-create --code CM --name CM --kind national --scope-kind country --language fr --language en --workspace <workspace-id>
 python -m app.cli knowledge adopt --country CM --manifest <data-folder>/migration_manifest_CM.jsonl --workspace <workspace-id>
 python -m app.cli knowledge curate --country CM --curation ../knowledge_bases/curation/documents.curation.json --manifest <data-folder>/migration_manifest_CM.jsonl --workspace <workspace-id>
 python -m app.cli knowledge build --country CM --steps process,embed,index,check --workspace <workspace-id>
@@ -2014,7 +2194,7 @@ Each command writes to the database; `build` needs the embeddings server. When b
 Point `ALERTE_DATA_DIR` at an empty folder and restart. The old folder is not touched.
 
 * Kept: the old folder and everything in it.
-* Recreated: the database (migrations up to `0003` run at start), a **new** signing key, empty `blobs/`, `vector/`, `anchors/`, `exports/`; no workspace.
+* Recreated: the database (all migrations up to the current head, `0005`, run at start), a **new** signing key, empty `blobs/`, `vector/`, `anchors/`, `exports/`; no workspace.
 * Inaccessible while the new folder is in use: the old workspaces, tokens and exercises.
 * Not carried over: the signing key and the source PDFs, unless you copy them (15.5, steps 3 and 4).
 * Back: stop the backend, point `ALERTE_DATA_DIR` back at the old folder, restart.
@@ -2052,7 +2232,7 @@ Rename the whole data folder with the backend stopped, then create a fresh one t
 * Inaccessible while the new folder is in use: all workspaces, tokens, knowledge bases, mandates, agents, scenarios, exercises, ledger, anchors, gaps and reports. They are intact in the renamed folder.
 * Back: Section 15.6.
 
-Run from `alerte-platform/backend/` with the default `./data` folder. If you set `ALERTE_DATA_DIR`, replace `data` by that path. The renamed folder holds the private signing key and is not ignored by Git, so the commands move it outside the repository, next to your clone.
+**Preconditions (blocking; do not start the commands until each one holds):** (a) the check of Section 15.2 shows that the folder you are about to move is the one the backend really uses (with an absolute `ALERTE_DATA_DIR` in `backend/.env`, `data` below is a different, possibly stale folder: replace `data` by that path in every command); (b) the backend, `dev.py`, every CLI build and every seed script are stopped; (c) a backup exists if this folder holds a run you cannot redo (on the demonstration instance, Section 16.8: the real run of 28 November exists only there). Run from `alerte-platform/backend/` with the default `./data` folder. The renamed folder holds the private signing key and is not ignored by Git, so the commands move it outside the repository, next to your clone.
 
 Linux:
 
@@ -2061,12 +2241,16 @@ Linux:
 ls data/db                                              # alerte.sqlite, and possibly -wal and -shm
 ARCH=../../../alerte-archive; mkdir -p "$ARCH"          # outside the repository
 TS=$(date +%Y%m%d-%H%M%S)
-mv data "$ARCH/data.reset-$TS"                          # 1. rename (atomic on the same filesystem only)
-mkdir -p data/blobs                                     # 2. fresh folder
-cp -a "$ARCH/data.reset-$TS/keys" data/keys             # 3. keep the signing key, permissions preserved
-cp -a "$ARCH/data.reset-$TS/blobs/knowledge_sources" data/blobs/knowledge_sources     # 4. keep the source PDFs
-cp -a "$ARCH/data.reset-$TS"/migration_manifest_*.jsonl data/                         # 5. optional; ignore the error if none exists
-sha256sum "$ARCH/data.reset-$TS/keys/ledger-ed25519.pem" data/keys/ledger-ed25519.pem # 6. the two hashes must be identical
+# Paste the whole block below at once: nothing after the first test runs if the guard fails.
+if test ! -e "$ARCH/data.reset-$TS" && mv data "$ARCH/data.reset-$TS" && test ! -e data; then     # 1. rename (atomic on the same filesystem only)
+  mkdir -p data/blobs                                     # 2. fresh folder
+  cp -a "$ARCH/data.reset-$TS/keys" data/keys             # 3. keep the signing key, permissions preserved
+  cp -a "$ARCH/data.reset-$TS/blobs/knowledge_sources" data/blobs/knowledge_sources     # 4. keep the source PDFs
+  cp -a "$ARCH/data.reset-$TS"/migration_manifest_*.jsonl data/ 2>/dev/null || true      # 5. optional
+  sha256sum "$ARCH/data.reset-$TS/keys/ledger-ed25519.pem" data/keys/ledger-ed25519.pem  # 6. the two hashes must be identical
+else
+  echo "STOP: the rename did not happen; nothing else was done"
+fi
 ```
 
 PowerShell (the rename fails while any process still holds the SQLite file open: stop everything first):
@@ -2076,13 +2260,22 @@ Set-Location alerte-platform\backend
 Get-ChildItem data\db
 $arch = Resolve-Path ..\..\.. ; $arch = Join-Path $arch "alerte-archive" ; New-Item -ItemType Directory -Force -Path $arch | Out-Null
 $ts = Get-Date -Format "yyyyMMdd-HHmmss"
-Move-Item -Path data -Destination (Join-Path $arch "data.reset-$ts")
-New-Item -ItemType Directory -Force -Path data\blobs | Out-Null
-Copy-Item -Recurse (Join-Path $arch "data.reset-$ts\keys") data\keys
-Copy-Item -Recurse (Join-Path $arch "data.reset-$ts\blobs\knowledge_sources") data\blobs\knowledge_sources
-Copy-Item (Join-Path $arch "data.reset-$ts\migration_manifest_*.jsonl") data\ -ErrorAction SilentlyContinue
-Get-FileHash (Join-Path $arch "data.reset-$ts\keys\ledger-ed25519.pem"), data\keys\ledger-ed25519.pem
+# Paste the whole block at once: any error stops it (Stop) and nothing after the failing line runs.
+& {
+  $ErrorActionPreference = 'Stop'
+  $dest = Join-Path $arch "data.reset-$ts"
+  if (Test-Path $dest) { throw "target exists: stop" }
+  Move-Item -Path data -Destination $dest
+  if (Test-Path data) { throw "data still exists: stop" }
+  New-Item -ItemType Directory -Force -Path data\blobs | Out-Null
+  Copy-Item -Recurse (Join-Path $dest "keys") data\keys
+  Copy-Item -Recurse (Join-Path $dest "blobs\knowledge_sources") data\blobs\knowledge_sources
+  Copy-Item (Join-Path $dest "migration_manifest_*.jsonl") data\ -ErrorAction SilentlyContinue
+  Get-FileHash (Join-Path $dest "keys\ledger-ed25519.pem"), data\keys\ledger-ed25519.pem
+}
 ```
+
+On Windows, `Copy-Item` may not keep the restricted permissions of `keys\ledger-ed25519.pem` (not verified on Windows): check the permissions of the copied key. The commands of this section were not run for this edit (verification level: written and reviewed, not executed).
 
 Effect: moves the data folder, creates a new one, copies two sub-folders. Not replayable with the same timestamp; never overwrite a `data.reset-*` folder. Order matters: copy `keys/` **before** the backend or the CLI starts on the empty folder. Otherwise a new key is generated, and anchors signed with it would no longer verify after the copy.
 
@@ -2093,7 +2286,7 @@ Expected: a fresh `data/` holding only `keys/` and `blobs/knowledge_sources/` (a
 ```bash
 python -m app.cli knowledge kb-list                                  # refused: no workspace (cli.no_workspace)
 python -m app.cli workspace create --name "ALERTE — Demonstration"   # copy the owner token
-python -m app.cli knowledge kb-create --code CM --name CM
+python -m app.cli knowledge kb-create --code CM --name CM --kind national --scope-kind country --language fr --language en
 python -m app.cli knowledge sources-list --country CM
 ```
 
@@ -2108,17 +2301,24 @@ Stop the backend and every CLI process. Do not delete the folder you are leaving
 ```bash
 ARCH=../../../alerte-archive
 ls -d "$ARCH"/data.reset-*                     # note the suffix of the folder to restore
-TS=<suffix-shown>                              # example: 20261201-101500
-test -d "$ARCH/data.reset-$TS" && echo ok      # must print ok before you continue
-mv -n data "$ARCH/data.discarded-$TS"
-mv -n "$ARCH/data.reset-$TS" data
+TS=20261201-101500                             # replace by the suffix shown above (run this line alone, then the line below)
+# one chain: nothing is moved unless the folder to restore exists and the parking name is free; the second move only if `data` is gone
+test -d "$ARCH/data.reset-$TS" && test ! -e "$ARCH/data.discarded-$TS" && mv data "$ARCH/data.discarded-$TS" && test ! -e data && mv "$ARCH/data.reset-$TS" data
+ls data/db                                     # the restored folder: alerte.sqlite must be here, not data/data.reset-*
 ```
 
 ```powershell
 $arch = Join-Path (Resolve-Path ..\..\..) "alerte-archive"
-$ts = "<suffix-shown>"
-Move-Item -Path data -Destination (Join-Path $arch "data.discarded-$ts")
-Move-Item -Path (Join-Path $arch "data.reset-$ts") -Destination data
+$ts = "20261201-101500"      # replace by the suffix shown above (run this line alone, then the block below)
+& {
+  $ErrorActionPreference = 'Stop'
+  if (-not (Test-Path (Join-Path $arch "data.reset-$ts"))) { throw "no such folder: stop" }
+  if (Test-Path (Join-Path $arch "data.discarded-$ts")) { throw "data.discarded-$ts already exists: stop" }
+  Move-Item -Path data -Destination (Join-Path $arch "data.discarded-$ts")
+  if (Test-Path data) { throw "data still exists: stop" }
+  Move-Item -Path (Join-Path $arch "data.reset-$ts") -Destination data
+  Get-ChildItem data\db
+}
 ```
 
 Effect: swaps the two folders; nothing is deleted. Verify: start the backend, sign in at `/access` with the **old** owner token; the old exercises appear and the ledger of an old exercise verifies on the page **Audit & replay** (same key file). For 15.3 and 15.4, going back needs no file operation (old token, or old `ALERTE_DATA_DIR`).
@@ -2191,7 +2391,7 @@ cd ~/ALERTE/alerte-platform/backend && source .venv/bin/activate
 python -m uvicorn app.main:app_factory --factory --host 127.0.0.1 --port 8010 2>&1 | tee -a ~/uvicorn.log
 ```
 
-Directory: `alerte-platform/backend/`. Effect: starts the server; creates the missing data sub-folders and applies the migrations (`alembic upgrade head`) at every start. It reads `.env` from that directory; a variable `ALERTE_DATA_DIR` exported in the same shell overrides it. Not replayable while it runs (the port is taken). Expected: uvicorn reports that it is running on `http://127.0.0.1:8010`. Verify from a second shell:
+Directory: `alerte-platform/backend/`. Effect: starts the server; creates the missing data sub-folders and applies the migrations (`alembic upgrade head`) at every start. It reads `backend/.env`; a variable `ALERTE_DATA_DIR` exported in the same shell overrides it. Not replayable while it runs (the port is taken). Expected: uvicorn reports that it is running on `http://127.0.0.1:8010`. Verify from a second shell:
 
 ```bash
 curl http://127.0.0.1:8010/api/v1/health      # {"status":"ok"}
@@ -2268,7 +2468,7 @@ If `git status` fails, the folder is not a Git clone: do not copy single files i
 
 * If `backend/requirements*.txt` changed, repeat the dependency installation of the [backend README](../backend/README.md#3-install-the-backend).
 * If anything under `frontend/` changed, rebuild the interface ([frontend README](../frontend/README.md#7-build-for-production)); the backend serves `frontend/dist`, so an old build keeps showing the old texts.
-* If the listing shows a migration after `0003_document_pipeline.py`, take the backup of Section 16.8 first: the application upgrades the database when it starts.
+* The current head is `0005_token_parent` (list `backend/migrations/versions/`). A database created before it is upgraded when the application starts: take the backup of Section 16.8 first, and do not run an older version of the code on a migrated database.
 * Restart the application: in the tmux session, Ctrl-C, then the command of Section 16.3.
 
 ### 16.6 Build the knowledge bases
@@ -2375,7 +2575,7 @@ Rehearse the whole sequence once, on the machine and with the data that the reco
 
 1. Choose a new absolute `ALERTE_DATA_DIR`, use the same value in every shell (Section 15.4) and start the backend.
 2. Create the workspace with `workspace create`, without `tee` (Section 2.2).
-3. Create GL with `kb-create --code GL --name GL --kind global_practices --scope-kind global`, then run `build_kb_from_pdfs.py` for CM, GL and AE with `--publish` (Section 4.9). Check `vectors=n/n` and that GL shows **Type** `Global practices` (Sections 4.8 and 4.2).
+3. Create CM, AE and GL with `kb-create` and their languages (the CM, AE and GL commands of Section 4.9), then run `build_kb_from_pdfs.py` for CM, GL and AE with `--publish` (Section 4.9). Check `vectors=n/n` and that GL shows **Type** `Global practices` (Sections 4.8 and 4.2).
 4. Run `seed_rising_waters.py --token … --from 2 --until 6` (Section 9.2); the exercise is prepared in step 6 below.
 5. Link sources and validate the mandates you will show (Section 6.4).
 6. Continue with step 6 below (prepare the exercise, readiness, launch).
@@ -2384,7 +2584,7 @@ Rehearse the whole sequence once, on the machine and with the data that the reco
 
 1. Choose the data folder. On the instance, reuse the existing folder and create a new exercise instead of resetting. If you must reset, back up first (Section 16.8) and follow Section 15. Check that every shell resolves the same folder (Section 15.2).
 2. Check the servers (Section 16.4) and update the code if needed (Section 16.5). Restart the application.
-3. Issue one owner token, revoke the others, sign in at `/access` ("Sign in with a token") and keep the browser tab open: the token is kept for that tab only (Section 16.7).
+3. Issue one owner token, revoke the others, sign in at `/access` ("Sign in with a token") and keep the browser tab open: the token is kept for that tab only (Section 16.7). **Do the revocations first, then create every seat link, observer token and QR code with the token you keep**: revoking a token also invalidates the tokens it created (Section 2.1). Use the owner token in the room (Section 10.7).
 4. Check the bases (Section 16.6) and, in the interface, a search in CM that shows the hybrid mode and not "degraded" (Section 4).
 5. Open the list of exercises (Section 10). No exercise may be `running` or `interrupted`. Several exercises can share the title "Rising Waters CM — autopilot REAL MODEL": note the identifier of the one you prepare and filter by code.
 
@@ -2460,6 +2660,7 @@ About 1 099 s of model time alone exceeds the video length limit of the submissi
 >
 > * **Rebuilt bases.** The PDFs come from the team and are not in the repository; CM-07 carries a wrong registry title; ITU is not built; 41 of the 44 documents have unknown redistribution rights, so do not show their full text; build durations were not measured.
 > * **Decision quality is weak** with the quantised 14B model: frequent "No legal basis found" outcomes, some citations are unrelated to the decision, some outcomes contradict the action. Say so.
+> * **The negative-search calibration does not exist** (`CALIBRATION = None`, D2-cal BLOCKED; T2, P2, P3 NOT TESTED): every negative search reads `inconclusive` and no absence-type gap is raised to `documented` through it. Say it if the gap analysis is shown (Section 14.6).
 > * **T6 is not met.** The criterion is fewer than 200 model calls and under 20 minutes per exercise. The full exercise used 234 calls under a cap of 450 (the readiness estimate was 456). Wall-clock time was not recorded.
 > * **"Verified" is not "relevant".** A quotation marked "Verified" is found word for word in the text; its relevance is not checked.
 > * **Coordination depends on the model.** The full exercise produced 35 messages between agents and 76 gap signals; in the four-event runs of the same day no reply to a request was observed. A scripted exercise has no message between agents.
@@ -2472,7 +2673,7 @@ About 1 099 s of model time alone exceeds the video length limit of the submissi
 
 ## 18. Troubleshooting
 
-This section lists operating problems met while running the application or proven by the code. Installation and configuration problems (Pango, Tesseract languages, a blank page after a build, a `.env` that is not re-read, a port already in use, the pdfminer "FontBBox" noise, HTTP 401 or 403 from a model server) are in the [backend README](../backend/README.md#7-verify-the-backend) and the [frontend README](../frontend/README.md#6-verify-the-frontend). CLI and script messages are in English and quoted as the code prints them, with their stable code where one exists. Run commands from `alerte-platform/backend/`, virtual environment active.
+This section lists operating problems met while running the application or proven by the code. Installation and configuration problems (Pango, Tesseract languages, a blank page after a build, a `.env` that is not re-read, a port already in use, HTTP 401 or 403 from a model server; the pdfminer "FontBBox" noise is explained in Section 4.3 of this guide) are in the [backend README](../backend/README.md#7-verify-the-backend) and the [frontend README](../frontend/README.md#6-verify-the-frontend). CLI and script messages are in English and quoted as the code prints them, with their stable code where one exists. Run commands from `alerte-platform/backend/`, virtual environment active.
 
 | Symptom | Cause | Check | Fix |
 |---|---|---|---|
@@ -2485,6 +2686,10 @@ This section lists operating problems met while running the application or prove
 | Build interrupted (Ctrl-C, crash), documents stuck "in progress" | the CLI does not mark orphaned versions at start-up (the backend does) | `python -m app.cli knowledge status --country CM --documents` | `python -m app.cli knowledge recover`, then `python -m app.cli knowledge retry --country CM`, then the build command again. Nothing is deleted |
 | `publish` refused: `kb.publish.vectors_incomplete` (HTTP 409); a build ends `partial`, often after `ReadTimeout` during embeddings | some passages have no vector; the embedding request exceeded `ALERTE_EMBED_TIMEOUT_S` (default 60 s) with batches of `ALERTE_EMBED_BATCH_SIZE` (default 16) | `python -m app.cli knowledge kb-list` shows `vectors=x/y` with x < y | set `ALERTE_EMBED_BATCH_SIZE=2` and `ALERTE_EMBED_TIMEOUT_S=300` in `backend/.env`, restart, run the same build command again (only missing vectors are computed), then publish |
 | Exercise readiness: `provider.test_failed`, `model "<name>" unreachable (HTTP 404 …)` | the model name differs from the name the server serves, or the server or the tunnel is down | `curl <ALERTE_LLM_BASE_URL>/models`, or `python3 scripts/doctor.py` ("… server reachable, but model '<name>' is not served there") | set `ALERTE_LLM_MODEL` to the exact served name, restart the backend, click "Re-check" |
+| `token.exercise_required` (HTTP 403 or 422) when creating or using an `observer` or `player` token | these roles must be bound to an exercise | the token form: field **Exercise** | create the exercise first, then choose it in **Access tokens** (Section 2.4) |
+| Launch blocked with `agent.no_model_profile` although `ALERTE_LLM_MODEL` is set | the agent has a model profile with no **Model** name; the default model applies only to an agent without profile | **Agents**, the profile of the agent | fill the model name of the profile, or remove the profile from the agent (Section 7.5), then **Re-check** |
+| The room shows no **Pause**/**Stop** buttons | signed in with a facilitator token: the room shows the commands only to the `owner` role (known interface defect) | the role shown after sign-in | sign in with the owner token (Section 10.7) |
+| T3 shows "restricted to the evaluation operator" | you are not the evaluation operator (T3 is always restricted in reports) | Section 14.4 | send an owner token with the header `X-Alerte-Eval-Operator`, with `ALERTE_EVAL_OPERATOR_KEY_SHA256` set in `backend/.env` |
 | Warning `institution.no_mandates` ("no validated mandate: the agent will have no basis") | a mandate is active only if it is validated and one source resolves to a chunk of a document version published for the exercise | the readiness warnings; the "Sources" dialog of the mandate | add a real source from the published base, validate the mandate (Section 6), publish the base |
 | `exercise.readiness_blocked`: "Blocking readiness checks remain. Fix them before launching." (HTTP 409 on "Mark as ready") | at least one blocking readiness check | the "Exercise readiness" list on the exercise page: for example `seats.none`, `agent.no_kb_grant`, `kb.not_ready`, `inject.recipient_without_seat`, `budget.exceeds`, `provider.test_failed` | fix each item, click "Re-check". Never work around a blocking item |
 | `budget.exceeds`: "estimated calls N > 1.5 x cap 199" | the budget field was left empty, so the server default 199 applies | the field "Model call budget" of the exercise | enter a larger budget (450 for the full exercise), or `--max-calls 450` with the seed script |
@@ -2502,7 +2707,7 @@ This section lists operating problems met while running the application or prove
 
 ## Appendix A. Command line reference
 
-`python -m app.cli` calls the backend services directly: no HTTP request, no running server. It reads `ALERTE_DATA_DIR` and `.env` from the current directory (Section 15.2) and runs the database migrations on every command. Run it from `alerte-platform/backend/` with the virtual environment active (Linux: `source .venv/bin/activate`; PowerShell: call `.\.venv\Scripts\python` in place of `python`).
+`python -m app.cli` calls the backend services directly: no HTTP request, no running server. It reads `backend/.env` and resolves a relative `ALERTE_DATA_DIR` from the current directory (Section 15.2) and runs the database migrations on every command. Run it from `alerte-platform/backend/` with the virtual environment active (Linux: `source .venv/bin/activate`; PowerShell: call `.\.venv\Scripts\python` in place of `python`).
 
 ```bash
 python -m app.cli --help
@@ -2522,7 +2727,7 @@ There are two groups, `workspace` and `knowledge`. There is no CLI command for c
 | Command | Arguments | Effect |
 |---|---|---|
 | `workspace create` | `--name NAME` (required) | Creates a workspace and prints the owner token once. Writes to the database. Section 2 |
-| `workspace new-token` | `--role {owner,facilitator,player,observer,auditor}` (default `owner`), `--label LABEL` (default `Emergency token (CLI)`), `--expires-in-hours N`, `--workspace ID` | Issues a new token for an existing workspace and prints it once. Existing tokens stay valid. Anyone who can open the data folder can run it. Section 2 |
+| `workspace new-token` | `--role {owner,facilitator,auditor}` work (default `owner`); `player` and `observer` are accepted by the parser but refused (they need an exercise: use the interface or the API), `--label LABEL` (default `Emergency token (CLI)`), `--expires-in-hours N`, `--workspace ID` | Issues a new token for an existing workspace and prints it once. Existing tokens stay valid. Anyone who can open the data folder can run it. Section 2 |
 
 ### A.2 `knowledge`
 
@@ -2550,7 +2755,7 @@ Examples (each writes to the database except the read-only ones; run from `alert
 
 ```bash
 python -m app.cli workspace create --name "ALERTE — Demonstration"
-python -m app.cli knowledge kb-create --code CM --name CM --kind national --scope-kind country --language fr
+python -m app.cli knowledge kb-create --code CM --name CM --kind national --scope-kind country --language fr --language en
 python -m app.cli knowledge sources-migrate --map CM=<pdf-folder>/CM --apply --manifest <data-folder>/migration_manifest_CM.jsonl
 python -m app.cli knowledge adopt --country CM --manifest <data-folder>/migration_manifest_CM.jsonl
 python -m app.cli knowledge curate --country CM --curation ../knowledge_bases/curation/documents.curation.json --manifest <data-folder>/migration_manifest_CM.jsonl

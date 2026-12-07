@@ -17,8 +17,8 @@
 | Agent acting outside its mandate / too powerful tools | LLM03 | Only 4 tools, validated parameters, bounded `to`, no effect outside the simulation, human for "high impact" (in ALERTE nothing is irreversible) | T-SEC-06 | Implemented and tested in part (`backend/tests/agents/test_guards.py`) |
 | Poisoned documents/chunks | LLM05 | Provenance per chunk, review before knowledge-base publication, injection flagging, immutable versions | manual review of a booby-trapped PDF | Not verified |
 | Loops and costs | LLM06 | `max_steps`, call budget per exercise, repeated-query detection, timeouts | T-SEC-04, 11 | Implemented (`max_steps` limits in `backend/app/agents/schemas.py`, budget); tested in part (`backend/tests/simulation/test_budget_golden.py`) |
-| Invented citations / misinformation | LLM07 | Deterministic citation check, explicit `no_legal_basis_found`, evidence labels | T-SEC-07 | Implemented and tested (`backend/app/agents/citations.py`). A "verified" citation proves that the text exists, not that it supports the decision (GUIDE section 14.8) |
-| Leak of the system prompt / configuration | LLM08 | No secret in the prompts; assumption: the model can repeat everything | prompt review | Implemented (a test checks that the prompt contains no secret, GUIDE section 19.2) |
+| Invented citations / misinformation | LLM07 | Deterministic citation check, explicit `no_legal_basis_found`, evidence labels | T-SEC-07 | Implemented and tested (`backend/app/agents/citations.py`). A "verified" citation proves that the text exists, not that it supports the decision (testing guide, [section 17.5](../ALERTE_TESTING_GUIDE.md#175-limits-to-know-before-recording)) |
+| Leak of the system prompt / configuration | LLM08 | No secret in the prompts; assumption: the model can repeat everything | prompt review | Implemented (a test checks that the prompt contains no secret, [backend README, section 10](../../backend/README.md#10-automated-tests) and [frontend README, section 9](../../frontend/README.md#9-automated-tests)) |
 | Weaknesses of embeddings/index | LLM09 | Filter in the vector query, deletion of vectors with the document, no post-filtering | T-SEC-03 | Implemented and tested (`test_scope_security.py`, including a SQL re-check and a recall guard). The "no post-filtering" rule is completed by a SQL re-check that drops out-of-scope results |
 | Unprocessed output (XSS/Markdown/URL) | LLM10 | Pydantic; escaping; no URL loading; control characters removed before ledger/logs | T-SEC-05, 08 | Pydantic validation of agent output: implemented and tested; rendering of hostile Markdown/HTML: not verified |
 | Supply chain | LLM04 | Locked dependencies (`uv.lock`/`package-lock.json`), `pip-audit` and `npm audit` in CI, pinned base images, models downloaded with a fingerprint | CI | Partial: `backend/requirements.txt` (pinned versions) and `frontend/package-lock.json` exist; there is no `uv.lock`; no `pip-audit`/`npm audit` step in CI (planned, not implemented); the Docker base images use version tags, not digests |
@@ -30,13 +30,13 @@
 
 | Subject | Rule | Status |
 |---|---|---|
-| Authentication | Bearer tokens (no password); bootstrap through `POST /workspaces`, which returns the owner token **only once**; security headers (strict CSP for the SPA, `X-Content-Type-Options`, `Referrer-Policy`) | Tokens and bootstrap: implemented (GUIDE section 7). Security headers: planned, not implemented (no such middleware in `backend/app/main.py`) |
+| Authentication | Bearer tokens (no password); bootstrap through `POST /workspaces`, which returns the owner token **only once**; security headers (strict CSP for the SPA, `X-Content-Type-Options`, `Referrer-Policy`) | Tokens and bootstrap: implemented ([testing guide, section 2](../ALERTE_TESTING_GUIDE.md#2-workspace-and-tokens)). Security headers: planned, not implemented (no such middleware in `backend/app/main.py`) |
 | CORS | Explicit origin list (`ALERTE_CORS_ORIGINS`), no `*` with credentials | Implemented (`CORSMiddleware` with `allow_credentials=False`) |
 | SSRF | The model server URL comes **from the environment** (`base_url_env` in `model_profile` designates a *variable name*, never a URL typed by the user); the application downloads no user-supplied URL | Implemented and tested (the profile endpoint must be a variable name, `backend/tests/agents/`) |
 | Uploads | Size, real type, generated name, isolated analysis (OCR and extraction in a subprocess with bounded time and memory) | Size limit (`ALERTE_UPLOAD_MAX_MB`): implemented. Isolation in a subprocess with bounded time and memory: not verified |
-| Logs | Structured (JSON) on stdout; never a token, an API key or a full prompt in the application logs (prompts are in `blob`, `auditor` access) | JSON logs, with bearer tokens and API keys masked: implemented (GUIDE section 5.3) |
+| Logs | Structured (JSON) on stdout; never a token, an API key or a full prompt in the application logs (prompts are in `blob`, `auditor` access) | JSON logs, with bearer tokens and API keys masked: implemented ([backend README, section 4.2](../../backend/README.md#42-variables-read-from-backendenv-or-the-environment), `ALERTE_LOG_JSON`) |
 | Data | Public documents; **fictional** exercises; permanent banner "Fictional exercise — not a real alert"; no use in a real situation (Simple l.148) | The banner exists in the interface (`fictionalBanner` in `frontend/src/i18n/en/common.json`) |
-| Secrets | Environment variables or mounted files; `.env` never committed; signing key outside the database (P1) | `.env` is ignored by Git; the signing key is created under `<data dir>/keys/`, i.e. in the data folder, not in the database (GUIDE section 16.10) |
+| Secrets | Environment variables or mounted files; `.env` never committed; signing key outside the database (P1) | `.env` is ignored by Git; the signing key is created under `<data dir>/keys/`, i.e. in the data folder, not in the database ([testing guide, section 15.2](../ALERTE_TESTING_GUIDE.md)) |
 | Limits | Rate limit per token (disableable in dev), request size, number of SSE connections per token | Rate limit and SSE connection limit: planned, not implemented (not found in the code) |
 | Licences | Software licence to be decided; content licences **per document**; `LICENSES.md` generated at export | No project licence has been chosen yet (see [A14](appendix/A14-licenses-sbom-models.md)). Document licences are recorded per document in the knowledge-base metadata (`license_spdx`); the generation of `LICENSES.md` at export: not verified |
 
@@ -44,15 +44,15 @@
 
 | Level | Content | Tool | Requirement | Status |
 |---|---|---|---|---|
-| Unit | G rules, canonicalisation/hashing, citation checker, chunking, RRF, state transitions, COORD | pytest | Fast, without network or model | Implemented (see GUIDE section 19.2) |
+| Unit | G rules, canonicalisation/hashing, citation checker, chunking, RRF, state transitions, COORD | pytest | Fast, without network or model | Implemented (see [backend README, section 10](../../backend/README.md#10-automated-tests) and [frontend README, section 9](../../frontend/README.md#9-automated-tests)) |
 | Integration | API + temporary SQLite: complete journeys with the `scripted` provider | pytest + httpx | Journeys of §1.4 without interface | Implemented (`backend/tests/test_e2e_chain.py` and per-module API tests) |
 | **Golden** | Reference exercise: `scripted` then **cassette**; the ledger `replay_digest` is stable | pytest | Blocking: detects any engine drift | Partial: `backend/tests/simulation/test_budget_golden.py`, `backend/tests/test_ledger.py` (replay digest) |
 | **Architecture** | Import graph, private fixtures, append-only tables, **no country/institution constant** in the code | pytest + AST | Blocking (genericity safeguard, U§3) | Partial: import and table-ownership checks exist (`backend/tests/gaps/test_architecture.py`, `backend/tests/evaluation/test_scorecard_and_architecture.py`); the scan for country/institution constants is not verified |
 | **Security** | The adversarial tests below | pytest | Blocking | Partial: no dedicated folder; part of the scenarios is covered by tests of other modules (see the note under the table) |
 | RAG quality | T1 (recall@5, MRR, nDCG), citation precision, groundedness (P1) | `evaluation` script | Dated report | Metrics implemented (`backend/app/evaluation/metrics.py`, `backend/scripts/kb_eval.py`); not run on a real corpus as a published report: `NOT TESTED` |
 | Contract | `schema.d.ts` up to date; API responses conform to the schemas | CI | Blocking | Types are generated by `npm run gen:api` (`frontend/package.json`); the freshness check in CI is planned, not implemented |
-| Frontend | Components, a11y (axe), smoke against a test API | Vitest, Testing Library | Key pages | Implemented (23 test files, GUIDE section 19.2; `axe-core` is a dev dependency) |
-| **Real AI tests** | Real model + real embeddings: action envelope (< 5 % schema failure), citations, role discipline, hybrid FR/AR search, a complete exercise | pytest `-m model` | **Mandatory before declaring an AI feature operational**; run on a **suitable team machine** (or the Sandbox); `scripted`/`cassette` do not count | The marker `model` exists; two tests carry it (`backend/tests/agents/test_providers.py`, `backend/tests/knowledge/test_legacy_http_jobs.py`). The full-exercise real-model run was done manually (GUIDE section 19.4; `docs/validation/real-run-2026-11-28.md`) |
+| Frontend | Components, a11y (axe), smoke against a test API | Vitest, Testing Library | Key pages | Implemented (25 test files at the time of writing, [backend README, section 10](../../backend/README.md#10-automated-tests) and [frontend README, section 9](../../frontend/README.md#9-automated-tests); `axe-core` is a dev dependency) |
+| **Real AI tests** | Real model + real embeddings: action envelope (< 5 % schema failure), citations, role discipline, hybrid FR/AR search, a complete exercise | pytest `-m model` | **Mandatory before declaring an AI feature operational**; run on a **suitable team machine** (or the Sandbox); `scripted`/`cassette` do not count | The marker `model` exists; two tests carry it (`backend/tests/agents/test_providers.py`, `backend/tests/knowledge/test_legacy_http_jobs.py`). The full-exercise real-model run was done manually (testing guide, section 17.5; `docs/validation/real-run-2026-11-28.md`) |
 | **Cross-platform** | Paths, encoding, file names, migrations from scratch, ingestion, API journeys | pytest on **ubuntu, windows, macos** (GitHub Actions) | Blocking | The workflow defines the three runners but is not executed by GitHub (see §13.4); Windows and macOS: `NOT TESTED` |
 | Light load | 2 SSE streams + 1 run + 1 ingestion at the same time without `database is locked` | script | Before the demo | Planned, not implemented (no script found) |
 
@@ -78,7 +78,7 @@
 | T-SEC-14 | **HTTP level**: a seat/observer token tries to read chunks, boxes, ledger or knowledge bases beyond its rights through all routes | 403 everywhere |
 | T-SEC-15 | **Recall under reduced scope** (1 % of the corpus): the vector query does not lose authorized results | Recall guard active; recall ≥ threshold |
 
-Implementation note: the identifiers T-SEC-xx are not used in the test code, and there is no `backend/tests/security/` folder. Part of the scenarios is covered by tests of other modules: T-SEC-01, 04, 05, 06, 07 and 11 by `backend/tests/agents/` and `backend/tests/simulation/`; T-SEC-03, 13 and 15 by `backend/tests/knowledge/test_scope_security.py`; T-SEC-10 by `backend/tests/test_ledger.py`; T-SEC-14 by `backend/tests/simulation/test_api_permissions.py` and `backend/tests/test_workspaces_api.py`. This mapping was not audited test by test (not verified); T-SEC-02, 08, 09 and 12 were not found as dedicated tests.
+Implementation note: the identifiers T-SEC-xx are not used in the test code, and the folder `backend/tests/security/` (added in December 2026: isolation, tokens, observer projection, T3, DNS rebinding, scope matrix) covers the access-control scenarios. Part of the scenarios is covered by tests of other modules: T-SEC-01, 04, 05, 06, 07 and 11 by `backend/tests/agents/` and `backend/tests/simulation/`; T-SEC-03, 13 and 15 by `backend/tests/knowledge/test_scope_security.py` and `backend/tests/security/`; T3 blinding by `backend/tests/evaluation/test_t3_blinding.py`; T-SEC-10 by `backend/tests/test_ledger.py`; T-SEC-14 by `backend/tests/simulation/test_api_permissions.py` and `backend/tests/test_workspaces_api.py`. This mapping was not audited test by test (not verified); T-SEC-02, 08, 09 and 12 were not found as dedicated tests.
 
 ### End-to-end acceptance (Wednesday 25) — the 15 steps of brief §17
 
@@ -94,13 +94,13 @@ Local installation, document import, knowledge bases, hybrid RAG, agents, scenar
 
 | Subject | Where |
 |---|---|
-| Prerequisites, virtual environment, Node, installation, Docker option | GUIDE sections 3 and 4 |
-| Environment variables and example configurations | GUIDE section 5 and Appendix C |
-| Starting the application, demonstration instance, health checks (`GET /health`, `GET /ready`) | GUIDE section 6 |
-| Offline operation, model servers, switching the generation server | GUIDE section 17 |
-| Reset, backups and secrets | GUIDE section 16 |
+| Prerequisites, virtual environment, Node, installation, Docker option | [backend README](../../backend/README.md) sections 2 and 3, and the [frontend README](../../frontend/README.md) |
+| Environment variables and example configurations | [backend README](../../backend/README.md) section 4 and `alerte-platform/.env.example` |
+| Starting the application, demonstration instance, health checks (`GET /health`, `GET /ready`) | [backend README](../../backend/README.md) sections 6 and 7 |
+| Offline operation, model servers, switching the generation server | [backend README](../../backend/README.md) sections 5 and 9 |
+| Reset, backups and secrets | [testing guide](../ALERTE_TESTING_GUIDE.md) sections 15 and 16.8 |
 
-Rules kept from the design: no transfer of national data without an explicit decision; the Sandbox conditions no feature. Not implemented from the original operations table: the `python -m app.backup`/`restore` tool, and `setup.sh`/`setup.ps1` wrappers (the repository has `scripts/setup.py`, `scripts/dev.py` and `scripts/doctor.py`). Migrations use Alembic (`backend/migrations/`, covered by `backend/tests/test_migrations.py`). Background jobs left running are marked `interrupted` at start-up (`backend/app/main.py`), and the `interrupted` exercise state exists (GUIDE section 13.1; resume after a crash is covered by `backend/tests/simulation/test_resume.py`).
+Rules kept from the design: no transfer of national data without an explicit decision; the Sandbox conditions no feature. Not implemented from the original operations table: the `python -m app.backup`/`restore` tool, and `setup.sh`/`setup.ps1` wrappers (the repository has `scripts/setup.py`, `scripts/dev.py` and `scripts/doctor.py`). Migrations use Alembic (`backend/migrations/`, covered by `backend/tests/test_migrations.py`). Background jobs left running are marked `interrupted` at start-up (`backend/app/main.py`), and the `interrupted` exercise state exists ([testing guide, section 10.7](../ALERTE_TESTING_GUIDE.md#107-pause-resume-and-budget-exhaustion); resume after a crash is covered by `backend/tests/simulation/test_resume.py`).
 
 ### Windows / Ubuntu / macOS compatibility
 
@@ -112,11 +112,11 @@ Rules kept from the design: no transfer of national data without an explicit dec
 | System dependencies | **Tesseract** (ara+fra+eng): apt / brew / Windows installer; `doctor` detects and explains; OCR tests are skipped if absent (marker `ocr`); **PDF**: WeasyPrint (Pango: apt/brew/MSYS2) with a plain built-in pure-Python fallback renderer (the `xhtml2pdf` fallback of the initial design was not used); **PyMuPDF excluded (AGPL)**: extraction through pypdfium2 + pdfplumber |
 | Vectors | ChromaDB and SQLite work through `pip`/natively on the 3 OSes (**to be verified at installation**: see CI) |
 | Docker / Podman | **Optional** (standard OCI Dockerfile/compose in `deploy/`; `podman compose`; rootless); Docker Desktop **not required** |
-| Backup / restore | `sqlite3 .backup` + copy of the data directory (hash-addressed blobs) + export of the knowledge bases (GUIDE section 16.10) |
+| Backup / restore | `sqlite3 .backup` + copy of the data directory (hash-addressed blobs) + export of the knowledge bases ([testing guide, section 16.8](../ALERTE_TESTING_GUIDE.md)) |
 
 ### GitHub Actions CI
 
-The workflow is `.github/workflows/ci.yml` (under `alerte-platform/`). GitHub only runs workflows located in the `.github/workflows` folder at the repository root, so this file does not run until it is moved (GUIDE section 19.1); no run of it is documented (`NOT TESTED`).
+The workflow is `.github/workflows/ci.yml` (under `alerte-platform/`). GitHub only runs workflows located in the `.github/workflows` folder at the repository root, so this file does not run until it is moved (see the Known limitations of the root README); no run of it is documented (`NOT TESTED`).
 
 | Job | OS | Content | Blocking | Status |
 |---|---|---|---|---|
