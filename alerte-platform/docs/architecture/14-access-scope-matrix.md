@@ -11,7 +11,7 @@
 | **Workspace** | Every object carries a `workspace_id`. A token never sees another workspace: by-id access to a foreign object answers **404** (never 403, so existence is not revealed); lists are filtered. | `Principal.workspace_id` in every query. |
 | **Exercise** | A token may be *bound* to one exercise (`access_token.exercise_id`). A bound token reads and writes **only that exercise** and what hangs from it (ledger, board, decisions, gaps, reports, jobs of that exercise). | `exercise_guard` / `Principal.ensure_exercise`, fail closed (an unknown or foreign exercise answers 403/404, a missing exercise guard answers 404). |
 
-Observer and player tokens **must** be bound (a QR token lasts at most 12 h). A legacy observer/player token without an exercise is *inert*:
+Observer and player tokens **must** be bound (the interface asks for 12 h for QR tokens of the audience and of the public alert; the server accepts 1 to 720 h for a seat invitation, 24 h by default). A legacy observer/player token without an exercise is *inert*:
 every route answers 403 `token.exercise_required`. Staff tokens (facilitator, auditor) may be bound or not; a bound staff token is
 limited on exercise-scoped resources only (see reservation R1).
 
