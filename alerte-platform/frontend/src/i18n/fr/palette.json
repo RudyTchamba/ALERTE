@@ -1,0 +1,15 @@
+{
+  "title": "Palette de commandes",
+  "placeholder": "Aller à une page, un exercice, une action…",
+  "search": "Rechercher",
+  "actions": "Actions",
+  "pages": "Pages",
+  "exercises": "Exercices",
+  "scenarios": "Scénarios",
+  "none": "Aucun résultat.",
+  "move": "naviguer",
+  "open": "ouvrir",
+  "light": "Passer en thème clair",
+  "dark": "Passer en thème sombre",
+  "new": "Nouveau"
+}

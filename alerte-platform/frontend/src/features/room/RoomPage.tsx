@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Megaphone, MonitorPlay, Pause, Play, SkipForward, Square, Zap } from 'lucide-react'
+import { Gavel, Maximize2, Megaphone, Minimize2, MessagesSquare, MonitorPlay, Pause, Play, Radio, ScrollText, SkipForward, Square, TriangleAlert, Zap, type LucideIcon } from 'lucide-react'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import { useApiMutation, useApiQuery } from '@/api/hooks'
@@ -13,7 +13,8 @@ import { Badge, Button, ConfirmDialog, Dialog, Field, Input, Mono, QueryState, S
 import { errorMessage } from '@/lib/errors'
 import { useQueryClient } from '@tanstack/react-query'
 import { DecisionTraceDialog } from './DecisionTrace'
-import { FlowPlayer } from './flow/FlowPlayer'
+import { FlowPlayer, startStory } from './flow/FlowPlayer'
+import { Debrief } from './Debrief'
 import { RoomAlerts } from './RoomAlerts'
 import { AudienceQR } from '@/features/present/AudienceQR'
 import { PublicAlertPanel } from '@/features/citizen/PublicAlertPanel'
@@ -46,6 +47,17 @@ function RoomView({ ex }: { ex: Exercise }) {
   const [warn, setWarn] = useState(false)
   const [extend, setExtend] = useState('')
   const exState = state.exerciseState ?? ex.state
+  const flowRef = useRef<HTMLDivElement>(null)
+  const [full, setFull] = useState(false)
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void flowRef.current?.requestFullscreen?.()
+  }
+  useEffect(() => {
+    const h = () => setFull(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', h)
+    return () => document.removeEventListener('fullscreenchange', h)
+  }, [])
   const canControl = role === 'owner' || role === 'member'
 
   useEffect(() => { if (ex.seats) seed(ex.seats.map((s) => ({ code: s.code, controller: s.controller, human_name: s.human_name }))) }, [ex.seats, seed])
@@ -69,81 +81,105 @@ function RoomView({ ex }: { ex: Exercise }) {
   const budgetPct = cap ? Math.min(100, Math.round((used / cap) * 100)) : 0
   // pause due au plafond d'appels : la reprise sans extension remettrait aussitôt l'exercice en pause
   const budgetReached = exState === 'paused' && state.errors[state.errors.length - 1]?.component === 'budget'
+  // Raccourcis : Espace = pause / reprise, F = plein écran (jamais pendant une saisie ou dans une fenêtre).
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (e.ctrlKey || e.metaKey || e.altKey || el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(el.tagName) || document.querySelector('[role="dialog"]')) return
+      if (e.key === ' ') {
+        if (ALLOWED.pause.includes(exState) && canControl) { e.preventDefault(); cmd.mutate({ kind: 'pause' }) }
+        else if (ALLOWED.resume.includes(exState) && canControl && !budgetReached) { e.preventDefault(); cmd.mutate({ kind: 'resume' }) }
+      } else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFull() }
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  })
 
   return (
     <>
       <NoAiBanner aiMode={ex.ai_mode} />
-      <header className="panel relative mb-4 overflow-hidden">
-        <span aria-hidden className={`absolute inset-x-0 top-0 h-0.5 ${isLive ? 'bg-ok' : exState === 'completed' ? 'bg-brand' : 'bg-line'}`} />
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="min-w-0">
-            <p className="eyebrow mb-1 flex items-center gap-2">
-              <span className={`live-dot ${isLive ? 'is-live text-ok' : status === 'error' ? 'text-danger' : 'text-muted'}`} aria-hidden />
-              {t('room.eyebrow')} · <span className="font-mono normal-case">{ex.code}</span>
-            </p>
-            <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{ex.title}</h1>
-            <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+      {/* Poste de commande : titre, horloge, budget, commandes */}
+      <header className="panel rise mb-6 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-6 p-5 sm:p-6">
+          <div className="min-w-0 flex-1">
+            <p className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="rounded-full bg-surface2 px-2.5 py-0.5 font-mono font-semibold">{ex.code}</span>
               <StatusBadge status={exState} />{ex.substate === 'waiting_human' && <Badge tone="warn">{t('room.waitingHuman')}</Badge>}
               {status !== 'ended' && <Badge tone={live}>{t(`room.stream.${status}`)}</Badge>}
-              <Link to={`/audit/${ex.id}`} className="text-sm">{t('nav.audit')}</Link>
-              <Link to={`/present/${ex.id}`} className="inline-flex items-center gap-1 rounded-md border border-brand/50 bg-brandsoft px-2 py-0.5 text-sm font-semibold text-brand no-underline hover:border-brand"><MonitorPlay className="h-4 w-4" aria-hidden />{t('room.present.open')}</Link>
-              {canControl && <button type="button" onClick={() => setWarn(true)} className="inline-flex items-center gap-1 rounded-md border border-danger/50 bg-dangersoft px-2 py-0.5 text-sm font-semibold text-danger hover:border-danger"><Megaphone className="h-4 w-4" aria-hidden />{t('room.alertPublic')}</button>}
             </p>
+            <h1 className="text-2xl font-extrabold sm:text-[1.75rem]">{ex.title}</h1>
           </div>
-          <dl className="flex flex-wrap items-stretch gap-3">
-            <div className="rounded-lg border border-line bg-surface2 px-4 py-2">
-              <dt className="eyebrow">{t('room.clock')}</dt>
-              <dd className="font-mono text-2xl font-bold text-brand tabular"><strong>{state.simTime ?? '—'}</strong></dd>
+          <dl className="flex items-center gap-4">
+            <div className="flex items-center gap-3 rounded-2xl bg-navy px-5 py-3 text-white shadow-[var(--shadow-md)]">
+              <span className={`live-dot ${isLive ? 'is-live text-[var(--accent)]' : 'text-white/40'}`} aria-hidden />
+              <div><dt className="text-[11px] font-semibold text-white/60">{t('room.clock')}</dt>
+                <dd className="font-mono text-2xl leading-tight font-bold tabular"><strong>{state.simTime ?? '—'}</strong></dd></div>
             </div>
-            <div className="min-w-44 rounded-lg border border-line bg-surface2 px-4 py-2">
-              <dt className="eyebrow">{t('room.budget')}</dt>
-              <dd className="text-sm"><span className="font-mono text-2xl font-bold tabular"><strong>{used}{cap ? `/${cap}` : ''}</strong></span> <span className="text-muted">{t('room.calls')}</span>
-                {cap > 0 && <span aria-hidden className="mt-1 block h-1 overflow-hidden rounded bg-surface"><span className={`block h-full ${budgetPct > 85 ? 'bg-danger' : 'bg-brand'}`} style={{ width: `${budgetPct}%` }} /></span>}
-              </dd>
+            <div className="flex items-center gap-3">
+              <Ring pct={budgetPct} danger={budgetPct > 85} />
+              <div><dt className="text-[11px] font-semibold text-muted">{t('room.budget')}</dt>
+                <dd className="text-sm"><strong className="font-mono text-lg tabular">{used}{cap ? `/${cap}` : ''}</strong> <span className="text-muted">{t('room.calls')}</span></dd></div>
             </div>
           </dl>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface2/50 px-4 py-2.5" role="group" aria-label={t('room.commands')}>
-          <Button size="sm" disabled={!ok('pause')} onClick={() => cmd.mutate({ kind: 'pause' })} icon={<Pause className="h-4 w-4" aria-hidden />}>{t('room.cmd.pause')}</Button>
+        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface2/50 px-5 py-3" role="group" aria-label={t('room.commands')}>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow)]">
+            <Button size="sm" variant="ghost" disabled={!ok('pause')} onClick={() => cmd.mutate({ kind: 'pause' })} icon={<Pause className="h-4 w-4" aria-hidden />}>{t('room.cmd.pause')}</Button>
+            <Button size="sm" variant={ok('resume') ? 'primary' : 'ghost'} disabled={!ok('resume')} onClick={() => cmd.mutate(budgetReached && Number(extend) > 0 ? { kind: 'resume', args: { extend_budget: Number(extend) } } : { kind: 'resume' })} icon={<Play className="h-4 w-4" aria-hidden />}>{t('room.cmd.resume')}</Button>
+            <Button size="sm" variant="ghost" disabled={!ok('step') || (exState === 'running' && ex.pace !== 'manual')} title={exState === 'running' && ex.pace !== 'manual' ? t('room.stepManualOnly') : undefined} onClick={() => cmd.mutate({ kind: 'step' })} icon={<SkipForward className="h-4 w-4" aria-hidden />}>{t('room.cmd.step')}</Button>
+          </div>
           {budgetReached && ok('resume') && (
             <label className="flex items-center gap-1 text-xs text-muted" title={t('room.extendBudgetHint')}>{t('room.extendBudget')}
               <Input type="number" min={0} max={100000} className="!w-20 !min-h-8 !py-1" value={extend} onChange={(e) => setExtend(e.target.value)} />
             </label>
           )}
-          <Button size="sm" variant={ok('resume') ? 'primary' : 'secondary'} disabled={!ok('resume')} onClick={() => cmd.mutate(budgetReached && Number(extend) > 0 ? { kind: 'resume', args: { extend_budget: Number(extend) } } : { kind: 'resume' })} icon={<Play className="h-4 w-4" aria-hidden />}>{t('room.cmd.resume')}</Button>
-          <Button size="sm" disabled={!ok('step') || (exState === 'running' && ex.pace !== 'manual')} title={exState === 'running' && ex.pace !== 'manual' ? t('room.stepManualOnly') : undefined} onClick={() => cmd.mutate({ kind: 'step' })} icon={<SkipForward className="h-4 w-4" aria-hidden />}>{t('room.cmd.step')}</Button>
           <label className="sr-only" htmlFor="pace">{t('exercises.pace')}</label>
-          <Select id="pace" className="!w-auto !min-h-8 !py-1" disabled={!ok('speed')} value={ex.pace} onChange={(e) => cmd.mutate({ kind: 'speed', args: { pace: e.target.value } })}>
+          <Select id="pace" className="!w-auto !min-h-9 !py-1" disabled={!ok('speed')} value={ex.pace} onChange={(e) => cmd.mutate({ kind: 'speed', args: { pace: e.target.value } })}>
             <option value="manual">{t('exercises.paces.manual')}</option><option value="auto">{t('exercises.paces.auto')}</option><option value="auto_delay">{t('exercises.paces.auto_delay')}</option>
           </Select>
           <Button size="sm" disabled={!ok('surprise')} onClick={() => setSurprise(true)} icon={<Zap className="h-4 w-4" aria-hidden />}>{t('room.cmd.surprise')}</Button>
-          <Button size="sm" variant="danger" className="ml-auto" disabled={!ok('stop')} onClick={() => setStopAsk(true)} icon={<Square className="h-4 w-4" aria-hidden />}>{t('room.cmd.stop')}</Button>
+          <Button size="sm" variant="danger" disabled={!ok('stop')} onClick={() => setStopAsk(true)} icon={<Square className="h-4 w-4" aria-hidden />}>{t('room.cmd.stop')}</Button>
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            {hasAudit && <Link to={`/audit/${ex.id}`} className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-sm hover:bg-surface hover:no-underline"><ScrollText className="h-4 w-4" aria-hidden />{t('nav.audit')}</Link>}
+            <Link to={`/present/${ex.id}`} className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-sm hover:bg-surface hover:no-underline"><MonitorPlay className="h-4 w-4" aria-hidden />{t('room.present.open')}</Link>
+            {canControl && <button type="button" onClick={() => setWarn(true)} className="inline-flex items-center gap-1.5 rounded-[10px] bg-accent px-3.5 py-1.5 text-sm font-semibold text-white shadow-[var(--shadow)] hover:brightness-110"><Megaphone className="h-4 w-4" aria-hidden />{t('room.alertPublic')}</button>}
+          </span>
         </div>
-        {error && status !== 'open' && <p role="status" className="border-t border-line px-4 py-2 text-xs text-muted">{error}</p>}
+        {error && status !== 'open' && <p role="status" className="border-t border-line px-5 py-2 text-xs text-muted">{error}</p>}
       </header>
       {state.errors.length > 0 && (
-        <details role="alert" className="mb-3 rounded-lg border border-danger/60 bg-dangersoft/60 px-3 py-2 text-sm">
-          <summary className="cursor-pointer font-semibold text-danger">{t('room.techErrors', { count: state.errors.length })}</summary>
+        <details role="alert" className="mb-4 rounded-xl border border-[color-mix(in_srgb,var(--danger)_30%,var(--border))] bg-dangersoft/50 px-4 py-2.5 text-sm">
+          <summary className="cursor-pointer font-medium text-danger">{t('room.techErrors', { count: state.errors.length })}</summary>
           <div className="mt-2 flex flex-col gap-1">{state.errors.slice(-3).map((e) => <p key={e.seq}><Badge tone="danger">{e.component}</Badge> {e.message}</p>)}</div>
         </details>
       )}
       <RoomAlerts ex={ex} exState={exState} seats={seats} events={state.events} canControl={canControl}
         onShowQr={setQrSeat} onResume={() => cmd.mutate({ kind: 'resume' })}
         onGiveToAgent={(seat) => cmd.mutate({ kind: 'seat_switch', args: { seat, controller: 'agent', reason: 'facilitator' } }, { onSuccess: () => toast.push(t('room.seatSwitched')) })} />
-      <FlowPlayer events={state.events} seats={seats.map((x) => x.code)} live={isLive} title={ex.title} />
-      <dl className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label={t('room.summary.injects')} value={state.injects.length} />
-        <Stat label={t('room.summary.decisions')} value={latest.length} detail={<><span className="text-ok">{verified} {t('room.summary.verified')}</span> · <span className={refused ? 'text-danger' : ''}>{refused} {t('room.summary.refused')}</span></>} />
-        <Stat label={t('room.summary.messages')} value={state.board.length} />
-        <Stat label={t('room.summary.signals')} value={state.signals.length} tone={state.signals.length ? 'text-danger' : undefined} />
+      {/* Indicateurs */}
+      {['completed', 'stopped'].includes(exState) && <Debrief state={state} stopped={exState === 'stopped'} onStory={() => { flowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); startStory() }} />}
+      <dl className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Kpi icon={Radio} tone="brand" label={t('room.summary.injects')} value={state.injects.length} />
+        <Kpi icon={Gavel} tone="ok" label={t('room.summary.decisions')} value={latest.length}
+          detail={latest.length > 0 && <span className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-surface2" role="img" aria-label={`${verified} ${t('room.summary.verified')}, ${refused} ${t('room.summary.refused')}`}><span className="bg-ok" style={{ width: `${(100 * verified) / latest.length}%` }} /><span className="bg-danger" style={{ width: `${(100 * refused) / latest.length}%` }} /></span>}
+          sub={<><span className="text-ok">{verified} {t('room.summary.verified')}</span> · <span className={refused ? 'text-danger' : ''}>{refused} {t('room.summary.refused')}</span></>} />
+        <Kpi icon={MessagesSquare} tone="info" label={t('room.summary.messages')} value={state.board.length} />
+        <Kpi icon={TriangleAlert} tone={state.signals.length ? 'danger' : 'neutral'} label={t('room.summary.signals')} value={state.signals.length} />
       </dl>
-      <div className="grid gap-4 lg:grid-cols-[17rem_1fr] xl:grid-cols-[17rem_1fr_24rem]">
+      <div ref={flowRef} className="relative [&:fullscreen]:overflow-auto [&:fullscreen]:bg-bg [&:fullscreen]:p-6">
+        <FlowPlayer events={state.events} seats={seats.map((x) => x.code)} live={isLive} title={ex.title} onSeat={setSeatOpen}
+          actions={<button type="button" onClick={toggleFull} className="hidden items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-muted shadow-[var(--shadow)] hover:text-ink md:inline-flex">
+                    {full ? <Minimize2 className="h-3.5 w-3.5" aria-hidden /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden />}{full ? t('room.exitFull') : t('room.fullscreen')} <kbd>F</kbd>
+                  </button>} />
+      </div>
+      <p className="-mt-4 mb-6 text-xs text-muted">{t('room.shortcuts')} <kbd>{t('room.spaceKey')}</kbd> {t('room.cmd.pause').toLocaleLowerCase()}/{t('room.cmd.resume').toLocaleLowerCase()} · <kbd>F</kbd> {t('room.fullscreen').toLocaleLowerCase()} · <kbd>Ctrl K</kbd> {t('palette.search').toLocaleLowerCase()}</p>
+      <div className="mb-6 grid gap-6 lg:grid-cols-[21rem_minmax(0,1fr)]">
         <Timeline injects={state.injects} current={['completed', 'stopped'].includes(exState) ? null : state.currentInject} />
         <SeatCards seats={seats} decisions={state.decisions} onSeat={setSeatOpen} onDecision={setTrace} />
-        <div className="flex flex-col gap-4 lg:col-span-2 xl:col-span-1">
-          <BoardPanel board={state.board} />
-          <SignalsPanel signals={state.signals} canSeeAudit={hasAudit} />
-        </div>
+      </div>
+      <div className="mb-6 grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <BoardPanel board={state.board} />
+        <SignalsPanel signals={state.signals} canSeeAudit={hasAudit} />
       </div>
       <p className="sr-only-live" aria-live="polite" role="log">{state.announcements.slice(-1)[0] ?? ''}</p>
       <DecisionTraceDialog decision={trace} events={state.events} onClose={() => setTrace(null)} exerciseId={ex.id} />
@@ -211,11 +247,26 @@ function SeatDialog({ ex, code, state, onTrace, onClose, canControl, running }: 
   )
 }
 
-function Stat({ label, value, detail, tone }: { label: string; value: number; detail?: ReactNode; tone?: string }) {
+const KPI_TONE = { brand: 'bg-brandsoft text-brand', ok: 'bg-oksoft text-ok', info: 'bg-infosoft text-info', danger: 'bg-dangersoft text-danger', neutral: 'bg-surface2 text-muted' } as const
+function Kpi({ icon: Icon, tone, label, value, sub, detail }: { icon: LucideIcon; tone: keyof typeof KPI_TONE; label: string; value: number; sub?: ReactNode; detail?: ReactNode }) {
   return (
-    <div className="panel px-4 py-3">
-      <dt className="eyebrow">{label}</dt>
-      <dd><span className={`text-2xl font-black tabular ${tone ?? ''}`}>{value}</span>{detail && <span className="ml-2 text-xs text-muted">{detail}</span>}</dd>
+    <div className="panel rise flex items-start gap-4 p-4">
+      <span aria-hidden className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${KPI_TONE[tone]}`}><Icon className="h-5 w-5" /></span>
+      <div className="min-w-0 flex-1">
+        <dt className="text-xs font-semibold text-muted">{label}</dt>
+        <dd><span className="text-2xl font-extrabold tabular">{value}</span>{sub && <span className="ml-2 text-xs">{sub}</span>}{detail}</dd>
+      </div>
     </div>
+  )
+}
+
+/** Anneau de progression (budget d'appels au modèle). */
+function Ring({ pct, danger }: { pct: number; danger: boolean }) {
+  const r = 18, c = 2 * Math.PI * r
+  return (
+    <svg viewBox="0 0 44 44" className="h-11 w-11 -rotate-90" aria-hidden>
+      <circle cx="22" cy="22" r={r} fill="none" stroke="var(--border)" strokeWidth="5" />
+      <circle cx="22" cy="22" r={r} fill="none" stroke={danger ? 'var(--danger)' : 'var(--brand)'} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(c * pct) / 100} ${c}`} className="transition-all duration-700" />
+    </svg>
   )
 }

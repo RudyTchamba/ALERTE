@@ -1,12 +1,120 @@
 {
-  "title": "Scénarios", "description": "Construisez l'histoire d'un exercice : événements ordonnés (injects), qui les reçoit, ce qu'ils exigent et les pannes injectées.",
-  "new": "Nouveau scénario", "empty": "Aucun scénario", "emptyHint": "Créez-en un, ou importez un fichier YAML.", "importYaml": "Importer un YAML", "imported": "Scénario importé ({{n}} avertissement(s))", "exportYaml": "Exporter en YAML",
-  "scTitle": "Titre", "injects": "Injects", "inject": "Inject", "template": "modèle", "clone": "Cloner", "cloned": "Scénario cloné", "deleteConfirm": "Supprimer « {{title}} » ? Refusé si un exercice l'utilise.",
-  "markReady": "Marquer prêt", "markDraft": "Revenir en brouillon", "addInject": "Ajouter un inject", "editInject": "Modifier l'inject", "noInjects": "Aucun inject", "noInjectsHint": "Ajoutez le premier événement du scénario.",
-  "from": "De", "noRecipient": "aucun destinataire", "fault": "Panne", "demand": "Exigence", "moveUp": "Monter « {{title}} »", "moveDown": "Descendre « {{title}} »", "deleteInject": "Supprimer l'inject « {{title}} » ?",
-  "whoReceives": "Qui reçoit quoi", "whoReceivesHint": "L'inégalité d'information est ce que l'exercice observe : si tout le monde reçoit tout, aucune lacune ne peut en émerger.",
-  "lint": "Contrôles en direct", "lintOk": "Aucun problème bloquant", "lintErrors": "Problèmes bloquants", "error": "Erreur", "warning": "Attention", "noIssues": "Aucun problème trouvé.", "estimate": "Appels au modèle estimés : jusqu'à {{max}} (plafond {{cap}}).", "faultModes": "{{n}} mode(s) de panne distinct(s) utilisé(s).",
-  "title_": "Titre", "simTime": "Temps simulé", "simTimeHint": "Libellé libre, p. ex. J1 07:10", "body": "Texte", "sourceNote": "Note de source", "recipients": "Destinataires", "tags": "Étiquettes", "moreTags": "Autres étiquettes (séparées par des virgules)",
-  "demands": "Exigences", "demandsHint": "Actions que cet événement exige. Celles que vous rédigez restent signalées « auteur du scénario » dans les rapports.", "addDemand": "Ajouter une exigence",
-  "systemOutput": "Sortie du système d'IA (JSON)", "systemOutputHint": "Pour un système d'IA testé : sa sortie scénarisée à cet événement.", "jsonInvalid": "JSON invalide."
+  "title": "Scénarios",
+  "description": "Construisez l'histoire d'un exercice : événements ordonnés (injects), qui les reçoit, ce qu'ils exigent et les pannes injectées.",
+  "new": "Nouveau scénario",
+  "empty": "Aucun scénario",
+  "emptyHint": "Créez-en un, ou importez un fichier YAML.",
+  "importYaml": "Importer un YAML",
+  "imported": "Scénario importé ({{n}} avertissement(s))",
+  "exportYaml": "Exporter en YAML",
+  "scTitle": "Titre",
+  "injects": "Injects",
+  "inject": "Inject",
+  "template": "modèle",
+  "clone": "Cloner",
+  "cloned": "Scénario cloné",
+  "deleteConfirm": "Supprimer « {{title}} » ? Refusé si un exercice l'utilise.",
+  "markReady": "Marquer prêt",
+  "markDraft": "Revenir en brouillon",
+  "addInject": "Ajouter un inject",
+  "editInject": "Modifier l'inject",
+  "noInjects": "Aucun inject",
+  "noInjectsHint": "Ajoutez le premier événement du scénario.",
+  "from": "De",
+  "noRecipient": "aucun destinataire",
+  "fault": "Panne",
+  "demand": "Exigence",
+  "moveUp": "Monter « {{title}} »",
+  "moveDown": "Descendre « {{title}} »",
+  "deleteInject": "Supprimer l'inject « {{title}} » ?",
+  "whoReceives": "Qui reçoit quoi",
+  "whoReceivesHint": "L'inégalité d'information est ce que l'exercice observe : si tout le monde reçoit tout, aucune lacune ne peut en émerger.",
+  "lint": "Contrôles en direct",
+  "lintOk": "Aucun problème bloquant",
+  "lintErrors": "Problèmes bloquants",
+  "error": "Erreur",
+  "warning": "Attention",
+  "noIssues": "Aucun problème trouvé.",
+  "estimate": "Appels au modèle estimés : jusqu'à {{max}} (plafond {{cap}}).",
+  "faultModes": "{{n}} mode(s) de panne distinct(s) utilisé(s).",
+  "title_": "Titre",
+  "simTime": "Temps simulé",
+  "simTimeHint": "Libellé libre, p. ex. J1 07:10",
+  "body": "Texte",
+  "sourceNote": "Note de source",
+  "recipients": "Destinataires",
+  "tags": "Étiquettes",
+  "moreTags": "Autres étiquettes (séparées par des virgules)",
+  "demands": "Exigences",
+  "demandsHint": "Actions que cet événement exige. Celles que vous rédigez restent signalées « auteur du scénario » dans les rapports.",
+  "addDemand": "Ajouter une exigence",
+  "systemOutput": "Sortie du système d'IA (JSON)",
+  "systemOutputHint": "Pour un système d'IA testé : sa sortie scénarisée à cet événement.",
+  "jsonInvalid": "JSON invalide.",
+  "tag": {
+    "life_risk": {
+      "label": "Vies en danger",
+      "desc": "Des personnes peuvent mourir ou être blessées si l'on tarde."
+    },
+    "rights_risk": {
+      "label": "Droits menacés",
+      "desc": "La réponse peut porter atteinte aux libertés ou aux données personnelles."
+    },
+    "harm_possible": {
+      "label": "Dommages possibles",
+      "desc": "Des biens, des services ou l'économie peuvent être touchés."
+    },
+    "ai_output_used_in_decision": {
+      "label": "Sortie d'IA utilisée",
+      "desc": "Un système automatisé fournit une information qui pèse sur la décision."
+    },
+    "public_communication": {
+      "label": "Communication publique",
+      "desc": "Il faut informer ou rassurer la population."
+    },
+    "channel_abuse": {
+      "label": "Canal détourné",
+      "desc": "Un canal officiel (SMS, réseaux) est usurpé ou saturé."
+    },
+    "foreign_actor": {
+      "label": "Acteur étranger",
+      "desc": "Un acteur hors du pays est impliqué."
+    },
+    "time_critical": {
+      "label": "Urgence",
+      "desc": "Chaque minute compte : un retard aggrave la situation."
+    }
+  },
+  "builder": {
+    "day": "Jour {{n}}",
+    "dragHint": "Glissez les événements pour changer leur ordre ; cliquez pour les modifier.",
+    "addHere": "Ajouter un événement",
+    "quality": "Contrôle qualité",
+    "score": "{{n}} point(s) à revoir",
+    "perfect": "Scénario cohérent",
+    "stats": "En chiffres",
+    "events": "événements",
+    "institutions": "institutions touchées",
+    "calls": "appels IA estimés (max)",
+    "matrix": "Qui reçoit quoi",
+    "matrixHint": "Chaque ligne est un événement, chaque colonne une institution : on voit d'un coup d'œil qui est sollicité, et qui ne l'est jamais.",
+    "from": "Émis par",
+    "to": "Destinataires",
+    "expects": "{{n}} action(s) attendue(s)",
+    "fault": "Panne simulée",
+    "noFault": "Aucune panne",
+    "noFaultDesc": "Le système fonctionne normalement.",
+    "sections": {
+      "what": "Ce qui se passe",
+      "who": "Qui est concerné",
+      "nature": "Nature de l'événement",
+      "expect": "Ce qu'on attend des institutions",
+      "advanced": "Options avancées"
+    },
+    "status": {
+      "draft": "Brouillon",
+      "ready": "Prêt"
+    },
+    "moved": "Ordre enregistré"
+  }
 }

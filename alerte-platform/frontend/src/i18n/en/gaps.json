@@ -252,5 +252,29 @@
     "search_unavailable": "search service unavailable",
     "no_language": "no search language"
   },
-  "negReasons": "Reasons"
+  "negReasons": "Reasons",
+  "case": {
+    "back": "All gaps",
+    "file": "Case file",
+    "what": "The finding",
+    "consequence": "Why it matters",
+    "who": "Institutions involved",
+    "action": "Action at stake",
+    "chainHint": "How ALERTE reached this finding: each step is a piece of the file. Click a step to read its pieces.",
+    "pieces": "{{n}} piece(s)",
+    "verdict": "Your verdict",
+    "verdictHint": "A gap only officially exists once a human has validated it.",
+    "realityQ": "In real life, does this gap exist?",
+    "actionDesc": {
+      "confirm": "The finding is right and supported.",
+      "dispute": "A text or fact contradicts it: explain.",
+      "reject": "The finding is wrong or off-topic.",
+      "comment": "Add a note without changing the status.",
+      "reopen": "Reopen a past verdict for discussion."
+    },
+    "investigation": "Searches carried out",
+    "outside": "Elsewhere in the world",
+    "followup": "Follow-up",
+    "openFull": "Open the case file"
+  }
 }

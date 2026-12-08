@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
-import { useApiMutation, useApiQuery } from '@/api/hooks'
+import { useApiMutation, useApiQuery, useExercises } from '@/api/hooks'
 import type { Exercise, JobRef, Report, ReportCompare, ReportVersion } from '@/api/loose'
 import { Badge, Button, Card, EmptyState, Field, Input, Mono, PageHeader, QueryState, Section, Select, StatusBadge, Table, TBody, Td, Textarea, Th, THead, Tr, useToast } from '@/components/ui'
 import { JobProgress } from '@/features/kb/JobProgress'
@@ -29,7 +29,7 @@ function ReportList() {
   const toast = useToast()
   const navigate = useNavigate()
   const q = useApiQuery<Report[]>(keys.reports, '/reports')
-  const exs = useApiQuery<Exercise[]>(keys.exercises(), '/exercises')
+  const exs = useExercises<Exercise>()
   const [ex, setEx] = useState('')
   const [job, setJob] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -41,7 +41,7 @@ function ReportList() {
   })
   return (
     <>
-      <PageHeader title={t('reports.title')} description={t('reports.description')} actions={<Button onClick={() => setImportOpen((v) => !v)}>{t('reports.importPrior')}</Button>} />
+      <PageHeader intro="reports" title={t('reports.title')} description={t('reports.description')} actions={<Button onClick={() => setImportOpen((v) => !v)}>{t('reports.importPrior')}</Button>} />
       <Prereq page="reports" />
       {importOpen && (
         <Card className="mb-4">

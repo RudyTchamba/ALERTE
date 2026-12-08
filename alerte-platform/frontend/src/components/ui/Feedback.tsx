@@ -13,9 +13,14 @@ export function Spinner({ className }: { className?: string }) {
 export function LoadingState({ label }: { label?: string }) {
   const { t } = useTranslation()
   return (
-    <div role="status" className="flex items-center gap-2 p-6 text-muted">
-      <Spinner />
-      <span>{label ?? t('common.loading')}</span>
+    <div role="status" className="fade-in flex flex-col gap-3 py-2">
+      <span className="sr-only">{label ?? t('common.loading')}</span>
+      {/* Squelette : la forme du contenu à venir, plutôt qu'un sablier. */}
+      <div aria-hidden className="skeleton h-5 w-1/3 rounded-lg" />
+      <div aria-hidden className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton h-28 rounded-2xl" style={{ animationDelay: `${i * 120}ms` }} />)}
+      </div>
+      <div aria-hidden className="skeleton h-4 w-2/3 rounded-lg" />
     </div>
   )
 }

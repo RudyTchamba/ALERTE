@@ -80,7 +80,12 @@ async function toError(res: Response): Promise<ApiError> {
 }
 
 async function send(method: string, path: string, o: RequestOptions): Promise<Response> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...authHeaders(o.token), ...(o.headers ?? {}) }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'ngrok-skip-browser-warning': 'true',
+    ...authHeaders(o.token),
+    ...(o.headers ?? {}),
+  }
   let body: BodyInit | undefined
   if (o.form) body = o.form
   else if (o.rawBody !== undefined) {
@@ -109,7 +114,15 @@ async function json<T>(method: string, path: string, o: RequestOptions = {}): Pr
   const res = await send(method, path, o)
   if (res.status === 204) return undefined as T
   const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  if (!text) return undefined as T
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new ApiError(res.status, {
+      code: 'http.invalid_json',
+      message: 'The server returned a non-JSON response.',
+    })
+  }
 }
 
 export const api = {

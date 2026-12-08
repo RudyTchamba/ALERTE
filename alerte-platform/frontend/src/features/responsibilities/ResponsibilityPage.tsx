@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { ArticleRef } from '@/components/ArticleRef'
 import { useQueries } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { Link } from 'react-router-dom'
@@ -80,7 +81,7 @@ export function ResponsibilityPage() {
 
   return (
     <>
-      <PageHeader eyebrow={t('gaps.matrix.eyebrow')} title={t('gaps.matrix.title')} description={t('gaps.matrix.description')}
+      <PageHeader intro="matrix" eyebrow={t('gaps.matrix.eyebrow')} title={t('gaps.matrix.title')} description={t('gaps.matrix.description')}
         actions={<Field label={t('gaps.matrix.country')} className="w-56"><Select value={country} onChange={(e) => { setCountryPick(e.target.value); setSel(null) }}>{countries.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>} />
       <QueryState q={actions} what="(/actions)">
         {() => countryActions.length === 0 ? <EmptyState title={t('gaps.matrix.noActions')} hint={t('gaps.matrix.noActionsHint')} action={<Link to="/studio/countries">{t('nav.countries')}</Link>} /> : (
@@ -224,7 +225,7 @@ function Detail({ row, inst }: { row: Row | undefined; inst: Institution | undef
                 <p className="eyebrow mb-1 flex items-center gap-1"><BookMarked className="h-3 w-3" aria-hidden />{t('gaps.matrix.source')}</p>
                 {(m.sources ?? []).length === 0 ? <p className="text-xs text-muted">{t('gaps.matrix.noSource')}</p> : (
                   <ul className="flex flex-col gap-1">{(m.sources ?? []).map((s, k) => (
-                    <li key={k} className="text-xs"><span className="font-semibold text-ok">{s.article ?? '—'}</span>{s.page ? ` · p.${s.page}` : ''}{s.quote && <span className="mt-0.5 block text-muted italic">« {s.quote} »</span>}</li>
+                    <li key={k} className="text-xs"><ArticleRef article={s.article} page={s.page} quote={s.quote} />{s.quote && <span className="mt-1 block line-clamp-2 text-muted italic">« {s.quote} »</span>}</li>
                   ))}</ul>
                 )}
               </div>

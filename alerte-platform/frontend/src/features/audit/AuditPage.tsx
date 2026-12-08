@@ -58,7 +58,7 @@ function AuditView({ ex }: { ex: Exercise }) {
     <>
       <p className="mb-1 text-sm"><Link to="/audit">← {t('nav.audit')}</Link> · <Link to={`/room/${ex.id}`}>{t('nav.room_live')}</Link></p>
       <NoAiBanner aiMode={ex.ai_mode} />
-      <PageHeader title={`${t('nav.audit')} — ${ex.title}`} description={t('audit.description')}
+      <PageHeader intro="audit" title={`${t('nav.audit')} — ${ex.title}`} description={t('audit.description')}
         actions={<Button onClick={() => void api.download(`/exercises/${ex.id}/ledger/export`, `ledger-${ex.code}.jsonl`).catch((e) => toast.push(errorMessage(e, t), 'danger'))}>{t('audit.exportJsonl')}</Button>} />
 
       <Section title={t('audit.integrity')}>
@@ -94,7 +94,7 @@ function AuditView({ ex }: { ex: Exercise }) {
               <THead><Tr><Th>#</Th><Th>{t('audit.type')}</Th><Th>{t('audit.actor')}</Th><Th>{t('room.clock')}</Th><Th>{t('audit.visibility')}</Th><Th>{t('audit.summary')}</Th></Tr></THead>
               <TBody>{shown.map((e) => (
                 <Tr key={e.seq} className={e.seq === highlight ? 'bg-brandsoft' : ''} aria-current={e.seq === highlight ? 'true' : undefined}>
-                  <Td className="font-mono">{e.seq}</Td><Td><Badge tone={e.type === 'ERROR' ? 'danger' : e.type === 'DECISION' ? 'ok' : 'neutral'}>{e.type}</Badge></Td><Td>{e.actor}</Td><Td>{e.sim_time ?? '—'}</Td><Td>{e.visibility}</Td>
+                  <Td className="font-mono">{e.seq}</Td><Td><Badge tone={e.type === 'ERROR' ? 'danger' : e.type === 'DECISION' ? 'ok' : 'neutral'}>{t(`common.enums.${e.type}`, e.type)}</Badge></Td><Td>{e.actor}</Td><Td>{e.sim_time ?? '—'}</Td><Td>{t(`common.enums.${e.visibility}`, e.visibility)}</Td>
                   <Td className="max-w-lg text-xs">{e.type === 'DECISION' ? <Link to={`?decision=${String(e.payload.decision_id)}`}>{String(e.payload.action ?? e.payload.outcome)} — {t('room.showTrace')}</Link> : <details><summary className="cursor-pointer">{summary(e)}</summary><pre className="mt-1 overflow-x-auto rounded bg-surface2 p-1 whitespace-pre-wrap">{JSON.stringify(e.payload, null, 2)}</pre></details>}</Td>
                 </Tr>
               ))}</TBody>

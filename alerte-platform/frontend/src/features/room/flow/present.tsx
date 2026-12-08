@@ -11,16 +11,18 @@ const KIND_ICON: Record<StepKind, ComponentType<{ className?: string }>> = {
   decision: CheckCircle2, gap: AlertTriangle, error: XCircle, state: CircleDot, human: Hourglass,
 }
 export const TONE_TEXT: Record<StepTone, string> = { brand: 'text-brand', ok: 'text-ok', danger: 'text-danger', warn: 'text-warn', info: 'text-info', neutral: 'text-muted' }
+export const TONE_SOFT: Record<StepTone, string> = { brand: 'bg-brandsoft text-brand', ok: 'bg-oksoft text-ok', danger: 'bg-dangersoft text-danger', warn: 'bg-warnsoft text-warn', info: 'bg-infosoft text-info', neutral: 'bg-surface2 text-muted' }
+export const TONE_BG: Record<StepTone, string> = { brand: 'bg-brand', ok: 'bg-ok', danger: 'bg-danger', warn: 'bg-warn', info: 'bg-info', neutral: 'bg-[var(--text-muted)]' }
 export const TONE_BORDER: Record<StepTone, string> = { brand: 'border-l-brand', ok: 'border-l-ok', danger: 'border-l-danger', warn: 'border-l-warn', info: 'border-l-info', neutral: 'border-l-line' }
 
-function stepIcon(st: FlowStep) {
+export function stepIconOf(st: FlowStep) {
   if (st.kind === 'citation') return st.tone === 'ok' ? ShieldCheck : ShieldX
   if (st.kind === 'decision' && st.tone !== 'ok') return XCircle
   return KIND_ICON[st.kind]
 }
 /** Icône d'une étape (createElement : l'icône dépend des données, pas de composant créé au rendu). */
 export function StepIcon({ st, className }: { st: FlowStep | null; className?: string }) {
-  return createElement(st ? stepIcon(st) : CircleDot, { className, 'aria-hidden': true } as { className?: string })
+  return createElement(st ? stepIconOf(st) : CircleDot, { className, 'aria-hidden': true } as { className?: string })
 }
 
 /** Phrase racontée d'une étape. Les noms de signaux sont traduits avant d'être insérés. */

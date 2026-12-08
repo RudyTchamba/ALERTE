@@ -40,7 +40,7 @@ export function ScenariosPage() {
   void q
   return (
     <>
-      <PageHeader title={t('scenarios.title')} term="scenario" description={t('scenarios.description')}
+      <PageHeader intro="scenarios" title={t('scenarios.title')} term="scenario" description={t('scenarios.description')}
         actions={<>
           <input ref={file} type="file" accept=".yaml,.yml,text/yaml" className="sr-only" aria-label={t('scenarios.importYaml')} onChange={(e) => { const f = e.target.files?.[0]; if (f) importYaml.mutate(f); e.target.value = '' }} />
           <Button loading={importYaml.isPending} onClick={() => file.current?.click()}>{t('scenarios.importYaml')}</Button>

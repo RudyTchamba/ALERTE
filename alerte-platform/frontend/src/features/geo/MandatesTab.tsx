@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useActionLabel } from '@/components/useCatalogLabels'
+import { ArticleRef } from '@/components/ArticleRef'
 import { useTranslation } from 'react-i18next'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -16,6 +18,7 @@ const REGISTRY: RegistryStatus[] = ['unreviewed', 'partial', 'reviewed_complete'
 
 export function MandatesTab() {
   const { t } = useTranslation()
+  const actionLabel = useActionLabel()
   const toast = useToast()
   const [inst, setInst] = useState('')
   const insts = useApiQuery<Institution[]>(keys.institutions(undefined, false), '/institutions')
@@ -83,10 +86,10 @@ export function MandatesTab() {
               <THead><Tr><Th>{t('geo.ref')}</Th><Th>{t('geo.institution')}</Th><Th>{t('common.kind')}</Th><Th>{t('geo.action')}</Th><Th>{t('common.description')}</Th><Th>{t('geo.sources')}</Th><Th>{t('common.status')}</Th><Th><span className="sr-only">{t('common.actions')}</span></Th></Tr></THead>
               <TBody>{rows.map((m) => (
                 <Tr key={m.id}>
-                  <Td className="font-mono text-xs">{m.import_ref ?? '—'}</Td><Td className="font-mono">{iname(m.institution_id)}</Td><Td>{m.kind.replaceAll('_', ' ')}</Td><Td className="font-mono">{m.action_code}</Td>
+                  <Td className="font-mono text-xs">{m.import_ref ?? '—'}</Td><Td className="font-mono">{iname(m.institution_id)}</Td><Td>{m.kind.replaceAll('_', ' ')}</Td><Td>{actionLabel(m.action_code)}<span className="block font-mono text-[11px] text-muted">{m.action_code}</span></Td>
                   <Td className="max-w-md">{m.description}</Td>
                   <Td>{m.sources?.length ? m.sources.map((s) => (
-                    <div key={s.id} className="text-xs">{s.article ? `Art. ${s.article}` : ''}{s.page ? ` p.${s.page}` : ''} {s.quote_found === false && <Badge tone="danger">{t('geo.quoteNotFound')}</Badge>}</div>
+                    <div key={s.id} className="mb-1 text-xs"><ArticleRef article={s.article} page={s.page} quote={s.quote} ok={s.quote_found === false ? false : s.quote_found === true ? true : undefined} /> {s.quote_found === false && <Badge tone="danger">{t('geo.quoteNotFound')}</Badge>}</div>
                   )) : <Badge tone="warn">{t('geo.noSource')}</Badge>}</Td>
                   <Td><div className="flex flex-col gap-1"><StatusBadge status={m.validation} />{m.active === false && <Badge tone="warn">{t('geo.inactive')}</Badge>}</div>
                     {m.inactive_reason && <p className="text-xs text-muted">{m.inactive_reason}</p>}</Td>
@@ -144,7 +147,7 @@ function MandateDialog({ institutions, onClose }: { institutions: Institution[];
         <Field label={t('geo.action')} required error={errors.action_code && t('common.required')} hint={t('geo.actionHint')}>
           <Select {...register('action_code')}><option value="">—</option>{actions.data?.map((a) => <option key={a.id} value={a.code}>{a.code} — {a.label}</option>)}</Select>
         </Field>
-        <Field label={t('geo.procedure')}><Select {...register('procedure_status')}>{['specific', 'general', 'none', 'unknown'].map((s) => <option key={s}>{s}</option>)}</Select></Field>
+        <Field label={t('geo.procedure')}><Select {...register('procedure_status')}>{['specific', 'general', 'none', 'unknown'].map((s) => <option key={s} value={s}>{t(`common.enums.${s}`, s)}</option>)}</Select></Field>
         <Field label={t('common.description')} className="md:col-span-2"><Textarea {...register('description')} /></Field>
       </form>
       <SourcePicker sources={sources} onChange={setSources} />

@@ -101,5 +101,65 @@
   "whatIsWorkspace": "What is a workspace?",
   "workspaceText": "A workspace gathers all the resources of one ALERTE project: countries, institutions, knowledge bases, mandates, agents, permissions, scenarios, exercises and reports. The data of two workspaces stay isolated. A workspace is not a country, a scenario or an exercise: it is the container in which you build them.",
   "youAreIn": "You are in the workspace « {{name}} » with the role {{role}}.",
-  "start": "Follow the three phases below, from top to bottom: the highlighted step is the next thing to do."
+  "start": "Follow the three phases below, from top to bottom: the highlighted step is the next thing to do.",
+  "sketch": {
+    "question": "who decides?",
+    "caption": "fig. 1 — one crisis, six institutions, one missing link"
+  },
+  "hello": "Hello",
+  "dash": {
+    "title": "Your crisis exercises, from preparation to report.",
+    "lead": "Pick a country and a fictional crisis: AI agents play the institutions with their real legal texts, and ALERTE shows, with evidence, where coordination breaks.",
+    "continue": "Pick up where you left off",
+    "continueCta": {
+      "prepare": "Finish preparing",
+      "ready": "Launch the exercise",
+      "live": "Follow it live",
+      "done": "Analyse the results",
+      "analysed": "See the report"
+    },
+    "how": "How it works",
+    "gallery": "All exercises",
+    "filter": {
+      "all": "All",
+      "live": "Live",
+      "ready": "To launch",
+      "done": "Finished"
+    },
+    "gaps": "{{n}} gap(s)",
+    "toReview": "{{n}} to review",
+    "seats": "{{n}} institution(s)",
+    "none": "No exercise in this category.",
+    "stepCta": {
+      "prepare": "Prepare",
+      "play": "Play",
+      "analyze": "Analyse"
+    }
+  },
+  "welcome": {
+    "title": "Welcome to ALERTE",
+    "skip": "Skip",
+    "next": "Next",
+    "back": "Back",
+    "start": "Let's go",
+    "replay": "Replay the introduction",
+    "slides": [
+      {
+        "t": "Stress-test your institutions before the real crisis",
+        "b": "ALERTE simulates a fictional crisis in a real country. Each institution is played by an AI agent that only knows its mandates and official texts."
+      },
+      {
+        "t": "Prepare in a few steps",
+        "b": "Pick the country, import the legal texts, validate the mandates, write the scenario. The exercise cockpit always tells you what is missing."
+      },
+      {
+        "t": "Watch the crisis unfold",
+        "b": "Events arrive, institutions search their texts, coordinate and decide. Every decision must cite a verified article."
+      },
+      {
+        "t": "Spot the gaps, with evidence",
+        "b": "Orphan responsibilities, overlapping mandates, missing procedures: ALERTE surfaces them with their evidence chain, then a human validates them."
+      }
+    ]
+  }
 }

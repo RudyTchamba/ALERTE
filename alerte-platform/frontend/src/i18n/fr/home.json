@@ -101,5 +101,65 @@
   "whatIsWorkspace": "Qu'est-ce qu'un espace de travail ?",
   "workspaceText": "Un espace de travail (workspace) regroupe toutes les ressources d'un projet ALERTE : pays, institutions, bases de connaissances, mandats, agents, permissions, scénarios, exercices et rapports. Les données de deux espaces restent isolées. Un espace n'est ni un pays, ni un scénario, ni un exercice : c'est le conteneur dans lequel on les construit.",
   "youAreIn": "Vous êtes dans l'espace « {{name}} » avec le rôle {{role}}.",
-  "start": "Suivez les trois phases ci-dessous, de haut en bas : l'étape en surbrillance est la prochaine à faire."
+  "start": "Suivez les trois phases ci-dessous, de haut en bas : l'étape en surbrillance est la prochaine à faire.",
+  "sketch": {
+    "question": "qui décide ?",
+    "caption": "fig. 1 — une crise, six institutions, un lien manquant"
+  },
+  "hello": "Bonjour",
+  "dash": {
+    "title": "Vos exercices de crise, de la préparation au rapport.",
+    "lead": "Choisissez un pays et une crise fictive : des agents IA jouent les institutions avec leurs vrais textes, et ALERTE montre, preuves à l'appui, où la coordination casse.",
+    "continue": "Reprendre",
+    "continueCta": {
+      "prepare": "Terminer la préparation",
+      "ready": "Lancer l'exercice",
+      "live": "Suivre en direct",
+      "done": "Analyser les résultats",
+      "analysed": "Voir le rapport"
+    },
+    "how": "Comment ça marche",
+    "gallery": "Tous les exercices",
+    "filter": {
+      "all": "Tous",
+      "live": "En cours",
+      "ready": "À lancer",
+      "done": "Terminés"
+    },
+    "gaps": "{{n}} lacune(s)",
+    "toReview": "{{n}} à relire",
+    "seats": "{{n}} institution(s)",
+    "none": "Aucun exercice dans cette catégorie.",
+    "stepCta": {
+      "prepare": "Préparer",
+      "play": "Jouer",
+      "analyze": "Analyser"
+    }
+  },
+  "welcome": {
+    "title": "Bienvenue dans ALERTE",
+    "skip": "Passer",
+    "next": "Suivant",
+    "back": "Retour",
+    "start": "C'est parti",
+    "replay": "Revoir la présentation",
+    "slides": [
+      {
+        "t": "Testez vos institutions avant la vraie crise",
+        "b": "ALERTE simule une crise fictive dans un pays réel. Chaque institution est jouée par un agent IA qui ne connaît que ses mandats et ses textes officiels."
+      },
+      {
+        "t": "Préparez en quelques étapes",
+        "b": "Choisissez le pays, importez les textes de loi, validez les mandats, écrivez le scénario. Le cockpit de l'exercice vous dit à chaque instant ce qui manque."
+      },
+      {
+        "t": "Regardez la crise se jouer",
+        "b": "Les événements tombent, les institutions cherchent dans leurs textes, se coordonnent et décident. Chaque décision doit citer un article vérifié."
+      },
+      {
+        "t": "Repérez les failles, preuves à l'appui",
+        "b": "Responsabilités orphelines, mandats qui se chevauchent, procédures absentes : ALERTE les relève avec leur chaîne de preuves, puis un humain les valide."
+      }
+    ]
+  }
 }

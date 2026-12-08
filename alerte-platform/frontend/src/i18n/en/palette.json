@@ -1,0 +1,15 @@
+{
+  "title": "Command palette",
+  "placeholder": "Jump to a page, an exercise, an action…",
+  "search": "Search",
+  "actions": "Actions",
+  "pages": "Pages",
+  "exercises": "Exercises",
+  "scenarios": "Scenarios",
+  "none": "No result.",
+  "move": "move",
+  "open": "open",
+  "light": "Switch to light theme",
+  "dark": "Switch to dark theme",
+  "new": "New"
+}

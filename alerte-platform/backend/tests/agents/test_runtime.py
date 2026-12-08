@@ -38,7 +38,7 @@ def test_blobs_hold_prompt_and_response_and_hashes_match(make_runtime, tmp_path)
 
 @pytest.mark.parametrize("bad", ["not json at all", '{"action": "teleport", "rationale": "x"}',
                                  '{"action": "decide", "rationale": "x"}',
-                                 '{"action": "search_kb", "rationale": "x"}'])
+                                 '{"action": "post", "rationale": "x"}'])
 def test_invalid_envelope_retries_once_then_not_recorded(make_runtime, bad):  # noqa: ANN001
     prov = QueueProvider([bad], repeat_last=True)
     res = make_runtime(prov).activate(make_ctx())
