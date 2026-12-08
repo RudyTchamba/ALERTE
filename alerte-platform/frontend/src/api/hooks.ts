@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { api, ApiError, type Query } from './client'
+import { keys } from './keys'
 
 interface QueryOpts {
   query?: Query
@@ -33,5 +34,18 @@ export function useApiMutation<V, R = unknown>(fn: (vars: V) => Promise<R>, opts
       opts.onSuccess?.(data, vars)
     },
     onError: (e) => opts.onError?.(e),
+  })
+}
+
+/**
+ * Liste des exercices. Par défaut, les exercices archivés sont masqués partout (accueil, galerie, salle, analyses…) :
+ * ils restent en base, avec leur registre d'audit intact, et réapparaissent avec `includeArchived`.
+ */
+export function useExercises<T extends { state: string }>(includeArchived = false, path: string | null = '/exercises') {
+  return useQuery<T[], ApiError, T[]>({
+    queryKey: keys.exercises(),
+    queryFn: ({ signal }) => api.get<T[]>(path as string, { signal }),
+    enabled: path !== null,
+    select: (rows) => (includeArchived ? rows : rows.filter((e) => e.state !== 'archived')),
   })
 }

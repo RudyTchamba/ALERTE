@@ -178,7 +178,8 @@ describe('Simulation Room', () => {
     // Le titre apparaît aussi dans le narrateur de la vue Flux : on cible la ligne de la chronologie.
     expect(await screen.findByText(/D1 07:10 — River rising/)).toBeInTheDocument()
     expect(screen.getByText(/D1 07:10 — River rising/)).toBeInTheDocument()
-    expect(screen.getByText('D1 06:00')).toBeInTheDocument() // header clock = sim_time of the latest event
+    // header clock = sim_time of the latest event (the same time also appears in the flow view)
+    expect(screen.getByText('D1 06:00', { selector: 'dd strong' })).toBeInTheDocument()
     expect(await screen.findByText('Please evacuate zone B')).toBeInTheDocument()
     expect(screen.getByText('Not verified')).toBeInTheDocument() // verified/unverified is a word, not only a colour
     expect(screen.getByText('Orphan request')).toBeInTheDocument()
@@ -201,7 +202,7 @@ describe('Simulation Room', () => {
     es.emit(1, 'BOARD', { msg_id: 'a', from: 'MET', to: 'DPC', msg_type: 'INFO', body: 'info msg', round: 1 })
     es.emit(2, 'BOARD', { msg_id: 'b', from: 'DPC', to: 'MET', msg_type: 'OBJECTION', body: 'objection msg', round: 2 })
     await screen.findByText('objection msg')
-    await user.click(screen.getByRole('checkbox', { name: 'INFO' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Information' }))
     expect(screen.queryByText('info msg')).toBeNull()
     expect(screen.getByText('objection msg')).toBeInTheDocument()
   })
@@ -330,7 +331,7 @@ describe('Gap analysis', () => {
     expect(screen.getByText(/international sources insufficient: 1 found/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Refer to regulator/ }))
     expect(screen.getByRole('link', { name: /open decision trace/i })).toHaveAttribute('href', `/audit/${ID('E1')}?decision=D1`)
-    await user.selectOptions(screen.getByLabelText(/^decision$/i), 'dispute')
+    await user.click(within(screen.getByRole('radiogroup', { name: /^decision$/i })).getByRole('radio', { name: /dispute/i }))
     const submit = screen.getByRole('button', { name: /record review/i })
     expect(submit).toBeDisabled() // a reason is mandatory for dispute / reject
     await user.type(screen.getByLabelText(/^reason/i), 'Decree X gives this power')

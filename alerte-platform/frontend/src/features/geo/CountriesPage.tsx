@@ -13,7 +13,7 @@ export function CountriesPage() {
   const setTab = (id: string) => setParams({ tab: id }, { replace: true })
   return (
     <>
-      <PageHeader title={t('geo.title')} term="mandate" description={t('geo.description')} />
+      <PageHeader intro="countries" title={t('geo.title')} term="mandate" description={t('geo.description')} />
       <Tabs label={t('geo.title')} value={tab} onChange={setTab} tabs={[
         { id: 'countries', label: t('geo.countries'), content: <CountriesTab /> },
         { id: 'institutions', label: t('geo.institutions'), content: <InstitutionsTab /> },

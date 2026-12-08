@@ -49,7 +49,7 @@ export function TokensPage() {
 
   return (
     <>
-      <PageHeader title={t('access.tokensTitle')} description={t('access.tokensHint')} />
+      <PageHeader intro="tokens" title={t('access.tokensTitle')} description={t('access.tokensHint')} />
       {secret && <div className="mb-4"><OneTimeSecret value={secret.token} title={t('access.newToken', { role: secret.info.role })} /></div>}
       <Card className="mb-6">
         <h2 className="mb-2 text-lg font-semibold">{t('access.newTokenTitle')}</h2>
@@ -83,7 +83,7 @@ export function TokensPage() {
             <TBody>
               {rows.map((r) => (
                 <Tr key={r.id}>
-                  <Td>{r.role}</Td><Td>{r.label ?? '—'}</Td><Td>{fmtDateTime(r.created_at)}</Td><Td>{fmtDateTime(r.expires_at)}</Td>
+                  <Td>{t(`common.enums.${r.role}`, r.role)}</Td><Td>{r.label ?? '—'}</Td><Td>{fmtDateTime(r.created_at)}</Td><Td>{fmtDateTime(r.expires_at)}</Td>
                   <Td><StatusBadge status={r.revoked_at ? 'revoked' : 'active'} /></Td>
                   <Td>{!r.revoked_at && <Button size="sm" variant="danger" onClick={() => setRevoking(r)}>{t('access.revoke')}</Button>}</Td>
                 </Tr>

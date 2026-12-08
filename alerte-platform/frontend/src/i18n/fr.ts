@@ -18,6 +18,8 @@ import citizen from './fr/citizen.json'
 import reform from './fr/reform.json'
 import journey from './fr/journey.json'
 import glossary from './fr/glossary.json'
+import palette from './fr/palette.json'
+import intro from './fr/intro.json'
 
 // Traduction française complète (clés identiques à `en`) ; toute clé manquante retombe sur l'anglais.
-export default { common, nav, errors, access, geo, kb, agents, scenarios, room, gaps, reports, audit, evaluation, about, home, exercises, citizen, reform, journey, glossary }
+export default { common, nav, errors, access, geo, kb, agents, scenarios, room, gaps, reports, audit, evaluation, about, home, exercises, citizen, reform, journey, glossary, palette, intro }

@@ -1,100 +1,109 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
 
-/* Design tokens — ambiance « centre de crise ». Sombre par défaut (voir app/theme.ts) ; clair sur demande.
-   Ambre = marque / action, rouge = alerte, vert = vérifié, orange = attention, cyan = information / focus. */
+/* Design tokens — professionnel et calme : surfaces claires, bleu institutionnel (action), orange-rouge réservé à l'alerte.
+   Clair par défaut (voir app/theme.ts) ; sombre sur demande. */
 :root {
-  color-scheme: dark;
-  --bg: #080c12;
-  --surface: #0f151e;
-  --surface-2: #17202c;
-  --border: #263241;
-  --text: #e8edf4;
-  --text-muted: #97a5b8;
-  --brand: #f5a524;
-  --brand-contrast: #160f02;
-  --brand-soft: #33240a;
-  --ok: #3ddc97;
-  --ok-soft: #0d2b20;
-  --warn: #fb923c;
-  --warn-soft: #36200d;
-  --danger: #ff6b6b;
-  --danger-soft: #3a1517;
-  --danger-contrast: #1f0606;
-  --info: #4cc3f5;
-  --info-soft: #0c2838;
-  --neutral: #cbd5e1;
-  --neutral-soft: #1d2735;
-  --banner: #f5a524;
-  --banner-ink: #160f02;
-  --focus: #4cc3f5;
-  --glow: rgba(245, 165, 36, 0.07);
-  --grid: rgba(151, 165, 184, 0.045);
-  --shadow: 0 1px 0 0 rgba(255,255,255,0.04) inset, 0 8px 24px -12px rgba(0,0,0,0.6);
-  --shadow-lg: 0 24px 64px -16px rgba(0,0,0,0.7);
-  --ring: rgba(76, 195, 245, 0.35);
-}
-:root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f3f5f8;
+  --bg: #f4f6fa;
   --surface: #ffffff;
-  --surface-2: #e9edf2;
-  --border: #c7cfda;
-  --text: #0e1621;
-  --text-muted: #475467;
-  --brand: #9a4507;
+  --surface-2: #f0f3f8;
+  --border: #e2e7ef;
+  --text: #0f1b2d;
+  --text-muted: #5b6b82;
+  --brand: #2348d6;
   --brand-contrast: #ffffff;
-  --brand-soft: #fdf0d9;
-  --ok: #04694c;
-  --ok-soft: #d5f5e7;
-  --warn: #9a3412;
-  --warn-soft: #fde6d6;
-  --danger: #b91c1c;
-  --danger-soft: #fde0e0;
+  --brand-soft: #e8eeff;
+  --accent: #f0612e;
+  --accent-soft: #fff0ea;
+  --ok: #0a8a5a;
+  --ok-soft: #e3f6ee;
+  --warn: #c2570c;
+  --warn-soft: #fff3e3;
+  --danger: #d6312a;
+  --danger-soft: #fdeceb;
   --danger-contrast: #ffffff;
-  --info: #0b6aa2;
-  --info-soft: #dbeefa;
-  --neutral: #344054;
-  --neutral-soft: #e4e8ee;
-  --banner: #f59e0b;
-  --banner-ink: #1a1204;
-  --focus: #0b6aa2;
-  --glow: rgba(180, 83, 9, 0.06);
-  --grid: rgba(14, 22, 33, 0.035);
-  --shadow: 0 1px 2px rgba(16,24,40,0.05), 0 6px 16px -10px rgba(16,24,40,0.18);
-  --shadow-lg: 0 24px 64px -16px rgba(16,24,40,0.28);
-  --ring: rgba(11, 106, 162, 0.25);
+  --info: #1570ef;
+  --info-soft: #e6f0fe;
+  --neutral: #475569;
+  --neutral-soft: #eef1f6;
+  --banner: #0f1b2d;
+  --banner-ink: #ffd8c8;
+  --focus: #2348d6;
+  --navy: #0d1b33;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.08), 0 2px 4px -2px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 20px 40px -12px rgba(16, 24, 40, 0.22);
+  --ring: rgba(35, 72, 214, 0.22);
 }
-@media (prefers-color-scheme: light) {
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #121b2d;
+  --surface-2: #182339;
+  --border: #243150;
+  --text: #e7edf7;
+  --text-muted: #94a3bd;
+  --brand: #6d8cff;
+  --brand-contrast: #0b1220;
+  --brand-soft: #1b2850;
+  --accent: #ff8257;
+  --accent-soft: #3a1f17;
+  --ok: #3ccf91;
+  --ok-soft: #0f2c22;
+  --warn: #f5a524;
+  --warn-soft: #33250c;
+  --danger: #ff6b63;
+  --danger-soft: #3a1618;
+  --danger-contrast: #1a0505;
+  --info: #5ba6ff;
+  --info-soft: #11264a;
+  --neutral: #cbd5e1;
+  --neutral-soft: #1c2740;
+  --banner: #050a14;
+  --banner-ink: #ffb59c;
+  --focus: #6d8cff;
+  --navy: #050a14;
+  --shadow: 0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md: 0 6px 16px -4px rgba(0,0,0,0.45);
+  --shadow-lg: 0 24px 64px -16px rgba(0,0,0,0.7);
+  --ring: rgba(109, 140, 255, 0.35);
+}
+@media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    color-scheme: light;
-    --bg: #f3f5f8;
-    --surface: #ffffff;
-    --surface-2: #e9edf2;
-    --border: #c7cfda;
-    --text: #0e1621;
-    --text-muted: #475467;
-    --brand: #9a4507;
-    --brand-contrast: #ffffff;
-    --brand-soft: #fdf0d9;
-    --ok: #04694c;
-    --ok-soft: #d5f5e7;
-    --warn: #9a3412;
-    --warn-soft: #fde6d6;
-    --danger: #b91c1c;
-    --danger-soft: #fde0e0;
-    --danger-contrast: #ffffff;
-    --info: #0b6aa2;
-    --info-soft: #dbeefa;
-    --neutral: #344054;
-    --neutral-soft: #e4e8ee;
-    --banner: #f59e0b;
-    --banner-ink: #1a1204;
-    --focus: #0b6aa2;
-    --glow: rgba(180, 83, 9, 0.06);
-    --grid: rgba(14, 22, 33, 0.035);
-    --shadow: 0 1px 2px rgba(16,24,40,0.05), 0 6px 16px -10px rgba(16,24,40,0.18);
-    --shadow-lg: 0 24px 64px -16px rgba(16,24,40,0.28);
-    --ring: rgba(11, 106, 162, 0.25);
+    color-scheme: dark;
+    --bg: #0b1220;
+    --surface: #121b2d;
+    --surface-2: #182339;
+    --border: #243150;
+    --text: #e7edf7;
+    --text-muted: #94a3bd;
+    --brand: #6d8cff;
+    --brand-contrast: #0b1220;
+    --brand-soft: #1b2850;
+    --accent: #ff8257;
+    --accent-soft: #3a1f17;
+    --ok: #3ccf91;
+    --ok-soft: #0f2c22;
+    --warn: #f5a524;
+    --warn-soft: #33250c;
+    --danger: #ff6b63;
+    --danger-soft: #3a1618;
+    --danger-contrast: #1a0505;
+    --info: #5ba6ff;
+    --info-soft: #11264a;
+    --neutral: #cbd5e1;
+    --neutral-soft: #1c2740;
+    --banner: #050a14;
+    --banner-ink: #ffb59c;
+    --focus: #6d8cff;
+    --navy: #050a14;
+    --shadow: 0 1px 2px rgba(0,0,0,0.3);
+    --shadow-md: 0 6px 16px -4px rgba(0,0,0,0.45);
+    --shadow-lg: 0 24px 64px -16px rgba(0,0,0,0.7);
+    --ring: rgba(109, 140, 255, 0.35);
   }
 }
 
@@ -118,34 +127,34 @@
   --color-infosoft: var(--info-soft);
   --color-neutral: var(--neutral);
   --color-neutralsoft: var(--neutral-soft);
+  --color-accent: var(--accent);
+  --color-accentsoft: var(--accent-soft);
+  --color-navy: var(--navy);
   --color-banner: var(--banner);
   --color-bannerink: var(--banner-ink);
   /* Lisibilité : plancher de taille relevé (projection, téléphone). */
   --text-xs: 0.8125rem; --text-xs--line-height: 1.25rem;
   --text-sm: 0.9375rem; --text-sm--line-height: 1.4rem;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
 html { font-size: 16px; }
 body {
   background-color: var(--bg);
-  background-image:
-    radial-gradient(1200px 600px at 85% -10%, var(--glow), transparent 60%),
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: auto, 32px 32px, 32px 32px;
-  background-attachment: fixed;
-  color: var(--text); font-family: var(--font-sans); line-height: 1.5; margin: 0;
+  color: var(--text); font-family: var(--font-sans); line-height: 1.55; margin: 0;
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3 { letter-spacing: -0.015em; text-wrap: balance; }
+h1, h2, h3 { font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
 p { text-wrap: pretty; }
 .tabular { font-variant-numeric: tabular-nums; }
 /* Petite étiquette au-dessus d'un titre. */
-.eyebrow { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
+/* Petite mention au-dessus d'un titre. */
+.eyebrow { font-size: 0.8rem; font-weight: 600; letter-spacing: 0; color: var(--text-muted); }
 /* Bandeau « exercice fictif » : rayures de signalisation. */
-.hazard { background: repeating-linear-gradient(-45deg, var(--banner) 0 14px, color-mix(in srgb, var(--banner) 82%, black) 14px 28px); color: var(--banner-ink); }
+/* Mention « exercice fictif » : discrète mais permanente. */
+.hazard { background: var(--banner); color: var(--banner-ink); }
+.bg-dots { background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 22%, transparent) 1px, transparent 1px); background-size: 18px 18px; }
 /* Point « en direct ». L'animation est neutralisée par prefers-reduced-motion plus bas. */
 @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
 .live-dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 9999px; background: currentColor; }
@@ -157,15 +166,27 @@ p { text-wrap: pretty; }
 .flow-trail { stroke-dasharray: 8 6; animation: flow-dash 0.8s linear infinite; }
 @keyframes flow-pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .flow-callout { animation: flow-pop 0.35s ease-out; transform-box: fill-box; }
-@media (prefers-reduced-motion: reduce) { .flow-pulse { display: none; } }
+/* Constellation : nœuds hors étape estompés, anneau « réfléchit » qui tourne, onde d'arrivée. */
+.flow-dim { transition: opacity .35s ease; }
+.flow-dim.is-dim { opacity: .32; }
+@keyframes flow-spin { to { transform: rotate(360deg); } }
+.flow-spin { transform-box: fill-box; transform-origin: center; animation: flow-spin 3s linear infinite; }
+.flow-spin-slow { transform-box: fill-box; transform-origin: center; animation: flow-spin 40s linear infinite; }
+@keyframes flow-ripple { 0% { r: 10; opacity: .9; } 100% { r: 54; opacity: 0; } }
+.flow-ripple { animation: flow-ripple 1.6s ease-out infinite; }
+.flow-node:hover .flow-node-shape, .flow-node:focus-visible .flow-node-shape { stroke: var(--brand); stroke-width: 3.5; }
+@media (prefers-reduced-motion: reduce) { .flow-pulse, .flow-ripple { display: none; } .flow-spin, .flow-spin-slow { animation: none; } }
 /* « Et si » : une lacune résolue se fait barrer en vert. */
 @keyframes gap-strike { from { background-size: 0% 2px; } to { background-size: 100% 2px; } }
 .gap-resolved { background-image: linear-gradient(var(--ok), var(--ok)); background-repeat: no-repeat; background-position: 0 55%; background-size: 0% 2px; animation: gap-strike 0.6s ease-out forwards; color: var(--text-muted); }
-.panel { background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 0.875rem; box-shadow: var(--shadow); }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
 /* Panneau cliquable : léger soulèvement au survol. */
-a.panel, button.panel { transition: border-color .15s, transform .15s, box-shadow .15s; }
-a.panel:hover, button.panel:hover { transform: translateY(-2px); box-shadow: var(--shadow), 0 12px 28px -14px var(--brand); }
-@media (prefers-reduced-motion: reduce) { a.panel:hover, button.panel:hover { transform: none; } }
+a.panel, button.panel, .lift { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+a.panel:hover, button.panel:hover, .lift:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: color-mix(in srgb, var(--brand) 35%, var(--border)); }
+@media (prefers-reduced-motion: reduce) { a.panel:hover, button.panel:hover, .lift:hover { transform: none; } }
+/* Entrée douce des blocs (décalage via --d). */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise .45s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0ms); }
 /* Sélection, barres de défilement discrètes et cohérentes avec le thème. */
 ::selection { background: color-mix(in srgb, var(--brand) 35%, transparent); color: var(--text); }
 * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
@@ -179,8 +200,8 @@ a.panel:hover, button.panel:hover { transform: translateY(-2px); box-shadow: var
 .fade-in { animation: fade-in .15s ease-out; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 @layer base {
-  a { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
-  a:hover { text-decoration-thickness: 2px; }
+  a { color: var(--brand); text-decoration: none; font-weight: 500; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
 }
 button, [role='tab'], [role='button'] { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
@@ -201,3 +222,24 @@ button:disabled { cursor: not-allowed; }
   @page { margin: 16mm; }
   body { background: #fff !important; color: #000 !important; }
 }
+
+/* Illustrations : flottement et rotation lente (neutralisés si mouvement réduit). */
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.float { animation: float 5s ease-in-out infinite; }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+.spin-slow { animation: spin-slow 24s linear infinite; }
+
+/* Squelettes de chargement : reflet qui glisse. */
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+.skeleton { background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--surface-2) 40%, var(--surface)) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+kbd { font-family: var(--font-mono); font-size: 0.72rem; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; padding: 0 0.35rem; background: var(--surface); color: var(--text-muted); }
+
+/* Nœud cliquable du réseau : survol et focus visibles. */
+.flow-node { transition: transform .15s; }
+
+/* Apparition « pop » d'une coche ou d'un badge (petite, sans rebond excessif). */
+@keyframes pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1); opacity: 1; } }
+.pop { animation: pop .22s ease-out both; }
+/* Glisser-déposer : carte saisie, emplacement d'arrivée. */
+.dragging { opacity: .45; transform: scale(.98); }
+.drop-line { height: 3px; border-radius: 9999px; background: var(--brand); box-shadow: 0 0 0 3px var(--ring); }

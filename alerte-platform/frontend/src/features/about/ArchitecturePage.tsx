@@ -20,7 +20,7 @@ export function ArchitecturePage() {
   const { t } = useTranslation()
   return (
     <>
-      <PageHeader title={t('about.title')} description={t('about.description')} />
+      <PageHeader intro="architecture" title={t('about.title')} description={t('about.description')} />
       <Table caption={t('about.title')}>
         <THead><Tr><Th>{t('about.y3172')}</Th><Th>{t('about.module')}</Th><Th>{t('about.screen')}</Th></Tr></THead>
         <TBody>{ROWS.map((r) => <Tr key={r.y}><Td>{r.y}</Td><Td>{r.module}</Td><Td><a href={r.where}>{r.where}</a></Td></Tr>)}</TBody>

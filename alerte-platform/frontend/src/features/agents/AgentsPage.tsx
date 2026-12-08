@@ -50,7 +50,7 @@ export function AgentsPage() {
 
   return (
     <>
-      <PageHeader title={t('agents.title')} term="agent" description={t('agents.description')} actions={<Button variant="primary" onClick={() => setEditing('new')}>{t('agents.new')}</Button>} />
+      <PageHeader intro="agents" title={t('agents.title')} term="agent" description={t('agents.description')} actions={<Button variant="primary" onClick={() => setEditing('new')}>{t('agents.new')}</Button>} />
       <Prereq page="agents" />
       <div className="mb-3"><Checkbox label={t('geo.showArchived')} checked={archived} onChange={(e) => setArchived(e.target.checked)} /></div>
       <QueryState q={agents} what="(/agents)">

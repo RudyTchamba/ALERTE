@@ -230,7 +230,30 @@
       "citationOk": "✓ Citation conforme au texte",
       "citationKo": "✗ Citation refusée : ne correspond pas au texte",
       "error": "✗ Réponse mal formée, rejetée"
-    }
+    },
+    "kind": {
+      "inject": "Événement",
+      "search": "Recherche",
+      "legal": "Question juridique",
+      "message": "Message",
+      "citation": "Vérification",
+      "decision": "Décision",
+      "gap": "Lacune",
+      "error": "Erreur",
+      "state": "Exercice",
+      "human": "Humain"
+    },
+    "filters": {
+      "all": "Tout",
+      "decisions": "Décisions",
+      "messages": "Échanges",
+      "searches": "Recherches",
+      "alerts": "Alertes"
+    },
+    "filter": "Filtrer le fil",
+    "modeLive": "En direct",
+    "modeReplay": "Rejeu",
+    "stepOf": "Étape {{i}}/{{n}}"
   },
   "techErrors_one": "{{count}} erreur technique (détail)",
   "techErrors_other": "{{count}} erreurs techniques (détail)",
@@ -304,5 +327,36 @@
   "citationAdded": "Citation ajoutée à votre décision",
   "citeHint": "Astuce : cherchez un texte, puis « Citer cet extrait » remplit la citation pour vous.",
   "needBasis": "Il faut au moins une citation (cherchez un texte puis « Citer cet extrait »), ou choisissez l'issue « Aucune base légale trouvée ».",
-  "alertPublic": "Alerte habitants"
+  "alertPublic": "Alerte habitants",
+  "fullscreen": "Plein écran",
+  "exitFull": "Quitter le plein écran",
+  "shortcuts": "Raccourcis :",
+  "spaceKey": "Espace",
+  "story": {
+    "tell": "Raconter",
+    "tellLong": "Raconter en {{n}} moments clés",
+    "stop": "Quitter le récit",
+    "eyebrow": "Récit de l'exercice",
+    "lead": "{{n}} moments clés, {{seats}} institutions. Suivez comment la crise se propage, qui décide et sur quelle base légale.",
+    "chapter": "Moment {{i}}/{{n}}",
+    "end": "Fin du récit",
+    "endLead": "{{d}} décision(s), {{g}} signal(aux) de lacune : la suite se lit dans l'analyse.",
+    "again": "Revoir le récit",
+    "keys": "← → pour naviguer · Échap pour quitter"
+  },
+  "debrief": {
+    "eyebrow": "Exercice terminé",
+    "eyebrowStopped": "Exercice arrêté",
+    "title": "Le bilan en un coup d'œil",
+    "events": "événements joués",
+    "decisions": "décisions",
+    "verifiedPct": "{{pct}} % vérifiées",
+    "messages": "messages échangés",
+    "signals": "signaux de lacune",
+    "busiest": "Institution la plus sollicitée",
+    "busiestN": "{{n}} sollicitation(s)",
+    "silent": "Institutions restées sans décision",
+    "gaps": "Voir les lacunes",
+    "report": "Rapport"
+  }
 }

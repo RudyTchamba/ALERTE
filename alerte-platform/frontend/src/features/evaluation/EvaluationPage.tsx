@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
-import { useApiMutation, useApiQuery } from '@/api/hooks'
+import { useApiMutation, useApiQuery, useExercises } from '@/api/hooks'
 import type { EvalMetric, EvaluationResult, Exercise, Kb, Scorecard } from '@/api/loose'
 import type { Scenario } from '@/api/types'
 import { Badge, Button, Card, Field, Input, PageHeader, QueryState, Section, Select, Table, TBody, Td, Th, THead, Tr, useToast } from '@/components/ui'
@@ -16,11 +16,11 @@ const METRICS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'] as const
 
 export function EvaluationPage() {
   const { t } = useTranslation()
-  const exs = useApiQuery<Exercise[]>(keys.exercises(), '/exercises')
+  const exs = useExercises<Exercise>()
   const [ex, setEx] = useState('')
   return (
     <>
-      <PageHeader title={t('evaluation.title')} description={t('evaluation.description')} />
+      <PageHeader intro="evaluation" title={t('evaluation.title')} description={t('evaluation.description')} />
       <Field label={t('gaps.exercise')} className="mb-4 w-80">
         <Select value={ex} onChange={(e) => setEx(e.target.value)}><option value="">—</option>{exs.data?.filter((x) => !['draft', 'ready'].includes(x.state)).map((x) => <option key={x.id} value={x.id}>{x.code} — {x.title}</option>)}</Select>
       </Field>
