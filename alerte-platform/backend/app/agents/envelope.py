@@ -152,6 +152,12 @@ def normalize_envelope(data: dict[str, Any]) -> dict[str, Any]:
     act = data.get("action")
     if act == "search_kb" and not str(data.get("query") or "").strip():
         q = _first_text(data, _QUERY_ALIASES + ("queries",))
+        # Dernier recours : certains modèles (ex. Qwen2.5-14B) omettent la requête mais écrivent ce qu'ils cherchent dans
+        # `rationale` (« Je vais chercher les mesures de protection civile en cas de crue ») : c'est leur propre texte,
+        # pas une valeur devinée. Sans cela, chaque recherche coûte une relance du modèle (27 sur un exercice).
+        # Seulement une vraie phrase (>= 3 mots) : un « x » ou un mot isolé reste refusé.
+        r = _first_text(data, ("rationale",))
+        q = q or (r if r and len(r.split()) >= 3 else None)
         if q:
             data["query"] = q[:300]
     elif act == "ask_legal" and not str(data.get("question") or "").strip():
