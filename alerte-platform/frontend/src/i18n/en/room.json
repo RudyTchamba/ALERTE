@@ -230,7 +230,30 @@
       "citationOk": "✓ Citation matches the text",
       "citationKo": "✗ Citation refused: does not match the text",
       "error": "✗ Malformed answer, rejected"
-    }
+    },
+    "kind": {
+      "inject": "Event",
+      "search": "Search",
+      "legal": "Legal question",
+      "message": "Message",
+      "citation": "Check",
+      "decision": "Decision",
+      "gap": "Gap",
+      "error": "Error",
+      "state": "Exercise",
+      "human": "Human"
+    },
+    "filters": {
+      "all": "All",
+      "decisions": "Decisions",
+      "messages": "Exchanges",
+      "searches": "Searches",
+      "alerts": "Alerts"
+    },
+    "filter": "Filter the story",
+    "modeLive": "Live",
+    "modeReplay": "Replay",
+    "stepOf": "Step {{i}}/{{n}}"
   },
   "techErrors_one": "{{count}} technical error (details)",
   "techErrors_other": "{{count}} technical errors (details)",
@@ -304,5 +327,36 @@
   "citationAdded": "Citation added to your decision",
   "citeHint": "Tip: search a text, then “Cite this excerpt” fills in the citation for you.",
   "needBasis": "At least one citation is required (search a text, then “Cite this excerpt”), or choose the outcome “No legal basis found”.",
-  "alertPublic": "Public warning"
+  "alertPublic": "Public warning",
+  "fullscreen": "Full screen",
+  "exitFull": "Exit full screen",
+  "shortcuts": "Shortcuts:",
+  "spaceKey": "Space",
+  "story": {
+    "tell": "Tell the story",
+    "tellLong": "Tell it in {{n}} key moments",
+    "stop": "Exit the story",
+    "eyebrow": "Exercise story",
+    "lead": "{{n}} key moments, {{seats}} institutions. Follow how the crisis spreads, who decides and on what legal basis.",
+    "chapter": "Moment {{i}}/{{n}}",
+    "end": "End of the story",
+    "endLead": "{{d}} decision(s), {{g}} gap signal(s): the rest is in the analysis.",
+    "again": "Watch again",
+    "keys": "← → to navigate · Esc to exit"
+  },
+  "debrief": {
+    "eyebrow": "Exercise completed",
+    "eyebrowStopped": "Exercise stopped",
+    "title": "The outcome at a glance",
+    "events": "events played",
+    "decisions": "decisions",
+    "verifiedPct": "{{pct}}% verified",
+    "messages": "messages exchanged",
+    "signals": "gap signals",
+    "busiest": "Most solicited institution",
+    "busiestN": "{{n}} solicitation(s)",
+    "silent": "Institutions with no decision",
+    "gaps": "See the gaps",
+    "report": "Report"
+  }
 }

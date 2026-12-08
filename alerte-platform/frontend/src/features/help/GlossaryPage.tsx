@@ -8,7 +8,7 @@ export function GlossaryPage() {
   const { t } = useTranslation()
   return (
     <>
-      <PageHeader title={t('glossary.title')} description={t('glossary.description')} />
+      <PageHeader intro="glossary" title={t('glossary.title')} description={t('glossary.description')} />
       <dl className="grid max-w-3xl gap-4">
         {TERMS.map((k) => (
           <div key={k} id={k} className="rounded-md border border-line bg-surface p-3">

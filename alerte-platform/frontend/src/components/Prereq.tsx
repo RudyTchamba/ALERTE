@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { keys } from '@/api/keys'
-import { useApiQuery } from '@/api/hooks'
+import { useApiQuery, useExercises } from '@/api/hooks'
 import { NeedsBanner, type Need } from '@/components/ui'
 
 type Row = Record<string, unknown>
@@ -13,7 +13,7 @@ export function Prereq({ page }: { page: PrereqPage }) {
   const kbs = useApiQuery<{ overview?: { published_version_no?: number | null } }[]>(keys.kbs(false), '/knowledge-bases')
   const agents = useApiQuery<Row[]>(keys.agents(false), '/agents')
   const scenarios = useApiQuery<Row[]>(keys.scenarios, '/scenarios')
-  const exercises = useApiQuery<{ state: string }[]>(keys.exercises(), '/exercises')
+  const exercises = useExercises<{ state: string }>()
   const has = (q: { data?: unknown[] }) => (q.data ? q.data.length > 0 : undefined)
   const published = kbs.data ? kbs.data.some((k) => k.overview?.published_version_no) : undefined
   const finished = exercises.data ? exercises.data.some((e) => ['completed', 'stopped', 'archived'].includes(e.state)) : undefined

@@ -18,5 +18,7 @@ import citizen from './en/citizen.json'
 import reform from './en/reform.json'
 import journey from './en/journey.json'
 import glossary from './en/glossary.json'
+import palette from './en/palette.json'
+import intro from './en/intro.json'
 
-export default { common, nav, errors, access, geo, kb, agents, scenarios, room, gaps, reports, audit, evaluation, about, home, exercises, citizen, reform, journey, glossary }
+export default { common, nav, errors, access, geo, kb, agents, scenarios, room, gaps, reports, audit, evaluation, about, home, exercises, citizen, reform, journey, glossary, palette, intro }

@@ -1,0 +1,135 @@
+{
+  "ui": {
+    "goal": "What this page is for",
+    "hide": "Got it, hide",
+    "show": "What is this page for?"
+  },
+  "countries": {
+    "goal": "Describe the playing field: the country, its institutions and what the law asks of them.",
+    "points": [
+      "Add the country and its real institutions (ministries, regulators, agencies).",
+      "List the actions expected in a crisis (alert, evacuate, suspend…).",
+      "Validate the mandate registry: who may or must do what."
+    ]
+  },
+  "knowledge": {
+    "goal": "Give agents the real official texts, and only those.",
+    "points": [
+      "Import laws, decrees and plans (PDF, text): they are split into articles.",
+      "Every agent decision must cite one of these articles, checked word for word.",
+      "Coverage shows which expected texts are still missing."
+    ]
+  },
+  "agents": {
+    "goal": "Create the AI players that will play each institution.",
+    "points": [
+      "One agent = one institution, its mandate, its texts, its AI model.",
+      "It only knows what its texts say: no hidden knowledge.",
+      "You can replace an agent with a human at any time."
+    ]
+  },
+  "access": {
+    "goal": "Control who can read what: each institution only sees its own texts.",
+    "points": [
+      "Link each agent to the knowledge bases it is entitled to.",
+      "A missing access stops the agent from finding its legal basis.",
+      "Too much access skews the test: it would know what it shouldn't."
+    ]
+  },
+  "scenarios": {
+    "goal": "Write the fictional crisis, event by event.",
+    "points": [
+      "Each event arrives at a simulated time and targets institutions.",
+      "Set its nature (lives at risk, urgent…) and the expected actions.",
+      "The quality check flags omissions before you play."
+    ]
+  },
+  "exercises": {
+    "goal": "Combine a scenario and players into a game ready to launch.",
+    "points": [
+      "Pick a scenario and a mode: real AI, scripted or replay.",
+      "Assign each seat to an AI agent or a person.",
+      "The cockpit tells you what is missing before launch."
+    ]
+  },
+  "room": {
+    "goal": "Follow the crisis live: events arrive, institutions decide.",
+    "points": [
+      "The animated network shows who talks to whom, in real time.",
+      "Each decision shows its legal basis, verified or refused.",
+      "Pause, speed up, surprise: you stay in control of the pace."
+    ]
+  },
+  "gaps": {
+    "goal": "Spot where coordination breaks, with evidence.",
+    "points": [
+      "Orphan responsibilities, overlaps, missing procedures.",
+      "Each gap is linked to its evidence chain (texts, messages, decisions).",
+      "Nothing is official until a human has validated it."
+    ]
+  },
+  "matrix": {
+    "goal": "See at a glance who must do what, and the empty cells.",
+    "points": [
+      "Rows: expected actions. Columns: institutions.",
+      "An empty cell = nobody holds the mandate.",
+      "Two filled cells on one row = possible overlap."
+    ]
+  },
+  "whatif": {
+    "goal": "Test a reform before writing it: what would it have changed?",
+    "points": [
+      "Propose a change of mandate or procedure.",
+      "ALERTE replays the exercise with this assumption.",
+      "Compare gaps before and after."
+    ]
+  },
+  "reports": {
+    "goal": "Turn the exercise into a document to share.",
+    "points": [
+      "Summary of validated gaps and their evidence.",
+      "Recommendations and tracked improvement actions.",
+      "Export ready for decision-makers, with its confidentiality level."
+    ]
+  },
+  "audit": {
+    "goal": "Find and replay everything that happened, with nothing erasable.",
+    "points": [
+      "Every event, message and decision is written to a chained ledger.",
+      "Open a decision trace: texts found, reasoning, verification.",
+      "Replay the exercise step by step for a debrief."
+    ]
+  },
+  "evaluation": {
+    "goal": "Measure whether agents and engine are reliable.",
+    "points": [
+      "Rate of verified citations, refusals, model calls.",
+      "Comparison across models and exercises.",
+      "To know how much to trust the results."
+    ]
+  },
+  "glossary": {
+    "goal": "ALERTE's words, explained simply.",
+    "points": [
+      "Mandate, gap, inject, seat, negative search…",
+      "Each term points to where it is used.",
+      "Hover the small “?” next to a title for the same help."
+    ]
+  },
+  "tokens": {
+    "goal": "Give each participant the right access key, no more, no less.",
+    "points": [
+      "Owner, facilitator, observer, player: each has its rights.",
+      "A token is shown only once: copy it right away.",
+      "Revoke a token as soon as it is no longer needed."
+    ]
+  },
+  "architecture": {
+    "goal": "Understand how ALERTE is built.",
+    "points": [
+      "Official texts at the base, search and agents in the middle.",
+      "The coordination engine and gap rules on top.",
+      "Everything is traced in a verifiable ledger."
+    ]
+  }
+}

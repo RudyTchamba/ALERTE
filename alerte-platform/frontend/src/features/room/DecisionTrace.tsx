@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ArticleRef } from '@/components/ArticleRef'
 import { useTranslation } from 'react-i18next'
 import { useApiQuery } from '@/api/hooks'
 import type { StreamEvent } from '@/api/sse'
@@ -69,7 +70,7 @@ export function DecisionTraceDialog({ decision, events, onClose, exerciseId }: {
               const ok = lb.check ? lb.check === 'pass' : lb.pass
               return (
                 <li key={i} className="rounded border border-line p-2">
-                  <p>{ok === undefined ? null : <Badge tone={ok ? 'ok' : 'danger'}>{ok ? t('room.trace.citationPass') : t('room.trace.citationFail')}</Badge>} {lb.article ? `Art. ${lb.article}` : ''} <Mono>{lb.chunk_id}</Mono></p>
+                  <p>{ok === undefined ? null : <Badge tone={ok ? 'ok' : 'danger'}>{ok ? t('room.trace.citationPass') : t('room.trace.citationFail')}</Badge>} {lb.article && <ArticleRef article={lb.article} quote={lb.quote} ok={ok} />} <Mono>{lb.chunk_id}</Mono></p>
                   {lb.quote && <p className="mt-1 italic">“{lb.quote}”</p>}
                   {lb.reason && <p className="text-danger">{lb.reason}</p>}
                 </li>

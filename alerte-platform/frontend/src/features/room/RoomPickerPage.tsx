@@ -1,18 +1,17 @@
 import { Prereq } from '@/components/Prereq'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { keys } from '@/api/keys'
-import { useApiQuery } from '@/api/hooks'
+import { useExercises } from '@/api/hooks'
 import type { Exercise } from '@/api/loose'
 import { EmptyState, PageHeader, QueryState, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '@/components/ui'
 
 /** Exercise picker shared by Room and Audit entry routes. */
 export function ExercisePicker({ base, title }: { base: string; title: string }) {
   const { t } = useTranslation()
-  const q = useApiQuery<Exercise[]>(keys.exercises(), '/exercises')
+  const q = useExercises<Exercise>()
   return (
     <>
-      <PageHeader title={title} description={t('room.pick')} />
+      <PageHeader intro={base.startsWith("/audit") ? "audit" : "room"} title={title} description={t('room.pick')} />
       <Prereq page="room" />
       <QueryState q={q} what="(/exercises)">
         {(rows) => {

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, CheckCircle2, FlaskConical, Loader2, MonitorPlay, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { keys } from '@/api/keys'
-import { useApiQuery } from '@/api/hooks'
+import { useApiQuery, useExercises } from '@/api/hooks'
 import type { Exercise, GapBrief } from '@/api/loose'
 import type { ActionItem, Gap, Institution } from '@/api/types'
 import { Button, EmptyState, Field, PageHeader, QueryState, Select, Textarea } from '@/components/ui'
@@ -17,10 +17,10 @@ const emptyRow = (p: Partial<ReformInput> = {}): ReformInput => ({ institution_i
 
 export function WhatIfPage() {
   const { t } = useTranslation()
-  const q = useApiQuery<Exercise[]>(keys.exercises(), '/exercises')
+  const q = useExercises<Exercise>()
   return (
     <>
-      <PageHeader eyebrow={t('gaps.whatif.eyebrow')} title={t('gaps.whatif.title')} description={t('gaps.whatif.description')} />
+      <PageHeader intro="whatif" eyebrow={t('gaps.whatif.eyebrow')} title={t('gaps.whatif.title')} description={t('gaps.whatif.description')} />
       <QueryState q={q} what="(/exercises)">
         {(rows) => {
           // Référence : les exercices joués jusqu'au bout, hors runs « Et si » déjà générés (plus récents d'abord).

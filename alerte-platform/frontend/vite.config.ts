@@ -11,6 +11,9 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     port: 5173,
+    allowedHosts: [
+      'serfish-dixie-dimensionally.ngrok-free.dev',
+    ],
     proxy: {
       '/api': { target: process.env.ALERTE_API_URL ?? 'http://localhost:8000', changeOrigin: false },
     },

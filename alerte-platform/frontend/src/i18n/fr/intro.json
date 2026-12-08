@@ -1,0 +1,135 @@
+{
+  "ui": {
+    "goal": "À quoi sert cette page",
+    "hide": "Compris, masquer",
+    "show": "À quoi sert cette page ?"
+  },
+  "countries": {
+    "goal": "Décrire le terrain de jeu : le pays, ses institutions et ce que la loi leur demande.",
+    "points": [
+      "Ajoutez le pays et ses institutions réelles (ministères, régulateurs, agences).",
+      "Listez les actions attendues en cas de crise (alerter, évacuer, suspendre…).",
+      "Validez le registre des mandats : qui a le droit ou le devoir de faire quoi."
+    ]
+  },
+  "knowledge": {
+    "goal": "Donner aux agents les vrais textes officiels, et seulement eux.",
+    "points": [
+      "Importez lois, décrets et plans (PDF, texte) : ils sont découpés en articles.",
+      "Chaque décision d'agent devra citer un de ces articles, vérifié mot pour mot.",
+      "La couverture montre les textes attendus qui manquent encore."
+    ]
+  },
+  "agents": {
+    "goal": "Créer les joueurs IA qui tiendront le rôle de chaque institution.",
+    "points": [
+      "Un agent = une institution, son mandat, ses textes, son modèle d'IA.",
+      "Il ne sait que ce que ses textes disent : pas de connaissance cachée.",
+      "Vous pouvez à tout moment remplacer un agent par un humain."
+    ]
+  },
+  "access": {
+    "goal": "Régler qui peut lire quoi : chaque institution ne voit que ses propres textes.",
+    "points": [
+      "Associez chaque agent aux bases de connaissances auxquelles il a droit.",
+      "Un accès manquant empêche l'agent de trouver sa base légale.",
+      "Un accès en trop fausse le test : il saurait ce qu'il ne devrait pas savoir."
+    ]
+  },
+  "scenarios": {
+    "goal": "Écrire la crise fictive, événement par événement.",
+    "points": [
+      "Chaque événement arrive à une heure simulée et vise des institutions.",
+      "Indiquez sa nature (vies en danger, urgence…) et les actions attendues.",
+      "Le contrôle qualité signale les oublis avant de jouer."
+    ]
+  },
+  "exercises": {
+    "goal": "Assembler un scénario et des joueurs en une partie prête à lancer.",
+    "points": [
+      "Choisissez un scénario et le mode : IA réelle, script ou rejeu.",
+      "Attribuez chaque siège à un agent IA ou à une personne.",
+      "Le cockpit vous dit ce qui manque avant le lancement."
+    ]
+  },
+  "room": {
+    "goal": "Suivre la crise en direct : les événements tombent, les institutions décident.",
+    "points": [
+      "Le réseau animé montre qui parle à qui, en temps réel.",
+      "Chaque décision affiche sa base légale, vérifiée ou refusée.",
+      "Pause, accélération, surprise : vous gardez la main sur le rythme."
+    ]
+  },
+  "gaps": {
+    "goal": "Repérer là où la coordination casse, preuves à l'appui.",
+    "points": [
+      "Responsabilités orphelines, chevauchements, procédures absentes.",
+      "Chaque lacune est reliée à sa chaîne de preuves (textes, messages, décisions).",
+      "Rien n'est officiel tant qu'un humain ne l'a pas validé."
+    ]
+  },
+  "matrix": {
+    "goal": "Voir d'un coup d'œil qui doit faire quoi, et les cases vides.",
+    "points": [
+      "Lignes : les actions attendues. Colonnes : les institutions.",
+      "Une case vide = personne n'en a le mandat.",
+      "Deux cases pleines sur la même ligne = risque de chevauchement."
+    ]
+  },
+  "whatif": {
+    "goal": "Tester une réforme avant de l'écrire : qu'est-ce qu'elle aurait changé ?",
+    "points": [
+      "Proposez un changement de mandat ou de procédure.",
+      "ALERTE rejoue l'exercice avec cette hypothèse.",
+      "Comparez les lacunes avant et après."
+    ]
+  },
+  "reports": {
+    "goal": "Transformer l'exercice en un document à partager.",
+    "points": [
+      "Synthèse des lacunes validées et de leurs preuves.",
+      "Recommandations et actions d'amélioration suivies.",
+      "Export prêt pour les décideurs, avec le niveau de confidentialité."
+    ]
+  },
+  "audit": {
+    "goal": "Retrouver et rejouer tout ce qui s'est passé, sans rien pouvoir effacer.",
+    "points": [
+      "Chaque événement, message et décision est inscrit dans un registre chaîné.",
+      "Ouvrez la trace d'une décision : textes trouvés, raisonnement, vérification.",
+      "Rejouez l'exercice pas à pas pour un débriefing."
+    ]
+  },
+  "evaluation": {
+    "goal": "Mesurer si les agents et le moteur sont fiables.",
+    "points": [
+      "Taux de citations vérifiées, refus, appels au modèle.",
+      "Comparaison entre modèles et entre exercices.",
+      "Pour savoir quelle confiance accorder aux résultats."
+    ]
+  },
+  "glossary": {
+    "goal": "Les mots d'ALERTE, expliqués simplement.",
+    "points": [
+      "Mandat, lacune, inject, siège, recherche négative…",
+      "Chaque terme renvoie à l'endroit où il sert.",
+      "Survolez le petit « ? » à côté d'un titre pour la même aide."
+    ]
+  },
+  "tokens": {
+    "goal": "Donner à chaque participant la bonne clé d'accès, ni plus ni moins.",
+    "points": [
+      "Propriétaire, animateur, observateur, joueur : chacun ses droits.",
+      "Un jeton ne s'affiche qu'une fois : copiez-le tout de suite.",
+      "Révoquez un jeton dès qu'il n'est plus utile."
+    ]
+  },
+  "architecture": {
+    "goal": "Comprendre comment ALERTE est construit.",
+    "points": [
+      "Les textes officiels à la base, la recherche et les agents au milieu.",
+      "Le moteur de coordination et les règles de lacunes au-dessus.",
+      "Tout est tracé dans un registre vérifiable."
+    ]
+  }
+}

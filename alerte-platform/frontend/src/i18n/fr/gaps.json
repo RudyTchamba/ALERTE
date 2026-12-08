@@ -252,5 +252,29 @@
     "search_unavailable": "service de recherche indisponible",
     "no_language": "aucune langue de recherche"
   },
-  "negReasons": "Raisons"
+  "negReasons": "Raisons",
+  "case": {
+    "back": "Toutes les lacunes",
+    "file": "Dossier",
+    "what": "Le constat",
+    "consequence": "Pourquoi c'est grave",
+    "who": "Institutions concernées",
+    "action": "Action en jeu",
+    "chainHint": "Comment ALERTE est arrivé à ce constat : chaque étape est une pièce du dossier. Cliquez une étape pour lire ses pièces.",
+    "pieces": "{{n}} pièce(s)",
+    "verdict": "Votre verdict",
+    "verdictHint": "Une lacune n'existe officiellement qu'une fois validée par un humain.",
+    "realityQ": "Dans la vraie vie, cette lacune existe-t-elle ?",
+    "actionDesc": {
+      "confirm": "Le constat est juste et étayé.",
+      "dispute": "Un texte ou un fait le contredit : expliquez.",
+      "reject": "Le constat est faux ou hors sujet.",
+      "comment": "Ajouter une note sans changer le statut.",
+      "reopen": "Remettre en discussion un verdict passé."
+    },
+    "investigation": "Recherches menées",
+    "outside": "Ailleurs dans le monde",
+    "followup": "Suite à donner",
+    "openFull": "Ouvrir le dossier"
+  }
 }

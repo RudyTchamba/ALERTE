@@ -25,12 +25,12 @@ export function Tabs({ tabs, value, onChange, label }: { tabs: TabDef[]; value: 
   }
   return (
     <div>
-      <div role="tablist" aria-label={label} onKeyDown={onKey} className="flex flex-wrap gap-1 border-b border-line">
+      <div role="tablist" aria-label={label} onKeyDown={onKey} className="flex flex-wrap border-b border-line">
         {tabs.map((t) => (
           <button key={t.id} ref={(el) => { refs.current[t.id] = el }} role="tab" type="button" id={`${uid}-tab-${t.id}`}
             aria-selected={t.id === value} aria-controls={`${uid}-panel-${t.id}`} tabIndex={t.id === value ? 0 : -1}
             onClick={() => onChange(t.id)}
-            className={cn('-mb-px rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors', t.id === value ? 'border-brand bg-brandsoft/50 text-brand' : 'border-transparent text-muted hover:bg-surface2 hover:text-ink')}>
+            className={cn('-mb-px mr-4 border-b-2 py-2 text-[0.95rem] transition-colors', t.id === value ? 'border-brand font-semibold text-brand' : 'border-transparent font-medium text-muted hover:text-ink')}>
             {t.label}
           </button>
         ))}
